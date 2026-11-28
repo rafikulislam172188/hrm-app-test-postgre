@@ -3146,16 +3146,21 @@ elif page == "Settings":
         iy = st.number_input("Basic increase: after every how many years of service", 0, 20, int(float(S("inc_years"))))
         ia = st.number_input("Basic increase: amount added to the monthly basic (0 = off)", 0.0, 100000.0, float(S("inc_amount")))
         ir = st.selectbox("Repeat the increase after every such period? (No = only once)", ["Yes", "No"], 0 if S("inc_repeat") == "Yes" else 1)
-        _isn = _inc_since()
-        st.caption(f"Automatic basic increase starts only for workers who complete the years AFTER {_isn.strftime('%d/%m/%Y') if _isn else '-'} "
-                   "(this date was locked automatically; workers who had already completed the years by then get no automatic increase).")
+        _isn = _inc_since() or date(2026, 11, 27)
+        ifr = None
+        if st.session_state.get("role") == "Admin":      # only the Admin can change the auto-locked cut-off date
+            ifr = st.date_input("Auto increase cut-off date (locked automatically on first use; only Admin can change it): workers who have ALREADY "
+                                "completed the years above on this date get NO automatic increase; workers who complete them after this date get it", _isn)
+        else:
+            st.caption(f"Automatic basic increase starts only for workers who complete the years AFTER {_isn.strftime('%d/%m/%Y')} "
+                       "(locked automatically; only the Admin can change it).")
         bk = st.selectbox("Show the Bulk Attendance menu (enter many days at once)", ["Yes", "No"], 0 if S("bulk_on") == "Yes" else 1)
         c = st.columns(2)
         mon = c[0].selectbox("Dashboard scrolling text (ON / OFF)", ["Yes", "No"], 0 if S("marquee_on") == "Yes" else 1)
         mtx = c[1].text_input("Dashboard scrolling text", S("marquee_text"))
         if st.form_submit_button("Save"):
             for k, v in dict(company=co, currency=cu, timezone=tz, std_hours=sh, work_days=wd,
-                             ot_mult=ot, date_fmt=df_, gosi_pct=gp, gosi_nat=gn, vat_pct=vp, weekend=days.index(wk), def_normal=dn, def_ot=do_, inc_years=iy, inc_amount=ia, inc_repeat=ir, bulk_on=bk, marquee_on=mon, marquee_text=mtx).items():
+                             ot_mult=ot, date_fmt=df_, gosi_pct=gp, gosi_nat=gn, vat_pct=vp, weekend=days.index(wk), def_normal=dn, def_ot=do_, inc_years=iy, inc_amount=ia, inc_repeat=ir, bulk_on=bk, marquee_on=mon, marquee_text=mtx, **({"inc_from": str(ifr)} if ifr else {})).items():
                 q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)), fetch=False)
             st.success("Saved"); st.rerun()
     st.divider()
@@ -3599,3 +3604,4 @@ if (_CAN_E or _CAN_D) and page in ("Commission", "Settings", "Employees", "Trans
                selects={"role": ["Admin", "HR", "Manager"]},
                guard=lambda r: "You cannot delete the user you are logged in as"
                if r["username"] == st.session_state.user else None, key="usr")
+        
