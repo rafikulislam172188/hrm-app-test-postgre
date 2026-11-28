@@ -1836,6 +1836,9 @@ def _kinfo(hdr):
     return [f"{h[0]}   |   Kofil: {getattr(hdr, 'kofil', 'All')}", f"{h[1]}   |   {h[2]}   |   {h[3]}"]
 
 
+_KSUB = "COMPANY AND OUT LABOUR SALARY SUMMARY"
+
+
 def _ktitle(hdr):
     c = str(getattr(hdr, "co", "") or "")
     return (S("company") if c in ("", "All") else c).upper()
@@ -1872,6 +1875,7 @@ def _kofil_html(d, hdr):
            f'border-top:1px solid #000;border-bottom:1px solid #000}}.kf tbody tr:last-child td{{border-bottom:1px solid #000}}</style>')
     page = (css + f'<div style="overflow:auto;max-height:640px;background:#fff;border-radius:8px;padding:6px">'
             f'<div style="text-align:center;font-size:26px;font-weight:900;color:{_KT};letter-spacing:.5px">{html.escape(_ktitle(hdr))}</div>'
+            f'<div style="text-align:center;font-weight:800;font-size:15px;color:#1F3B4D">{_KSUB}</div>'
             f'<div style="text-align:center;font-weight:700;color:#595959">{html.escape(_kmonth(hdr))}</div>'
             f'<div style="text-align:center;font-size:11px;color:#595959;margin-bottom:6px">{html.escape(_kinfo(hdr)[0])}<br>{html.escape(_kinfo(hdr)[1])}</div>'
             f'<table class="kf" style="border-collapse:collapse;font-size:13px;width:100%;border:1px solid #000"><thead><tr>{h1}</tr><tr>{h2}</tr></thead>'
@@ -1941,6 +1945,8 @@ def kofil_pdf(d, hdr):
     SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off, bottomMargin=m).build([
         Paragraph(f"<b>{html.escape(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
                                                                         textColor=colors.HexColor(_KT), spaceAfter=0)),
+        Paragraph(f"<b>{_KSUB}</b>", ParagraphStyle("ks", parent=sty["Normal"], fontName=fonts[1], fontSize=12, leading=15, alignment=1,
+                                                      textColor=colors.HexColor("#1F3B4D"), spaceAfter=1)),
         Paragraph(f"<b>{html.escape(_kmonth(hdr))}</b>", ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
                                                                          alignment=1, textColor=colors.HexColor("#595959"), spaceAfter=6)),
         Spacer(1, 4), t, Spacer(1, 8), _sign_block(sum(wid), appr)], onFirstPage=foot, onLaterPages=foot)
@@ -1962,12 +1968,13 @@ def kofil_xlsx(d, hdr):
     c.font, c.alignment = Font(bold=True, size=24, color=_KT.lstrip("#")), Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 36
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=n)
-    c = ws.cell(2, 1, _kmonth(hdr))
-    c.font, c.alignment = Font(bold=True, size=11, color="595959"), Alignment(horizontal="center")
+    c = ws.cell(2, 1, _KSUB)
+    c.font, c.alignment = Font(bold=True, size=13, color="1F3B4D"), Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[2].height = 20
     ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=n)
-    c = ws.cell(3, 1, "\n".join(_kinfo(hdr)))
-    c.font, c.alignment = Font(size=9, color="595959"), Alignment(horizontal="center", vertical="center", wrap_text=True)
-    ws.row_dimensions[3].height = 26
+    c = ws.cell(3, 1, "\n".join([_kmonth(hdr)] + _kinfo(hdr)))
+    c.font, c.alignment = Font(size=9, bold=False, color="595959"), Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[3].height = 40
     for ci, t in enumerate(["SL.NO", "SPONSOR NAME", "COMPANY LABOUR SALARY", "", "", "", "OUT LABOUR SALARY", "", "", "", "TOTAL SALARY", "REMARKS"], 1):
         ws.cell(4, ci, t or None)
     for ci, t in enumerate(_KHEAD[2:10], 3):
