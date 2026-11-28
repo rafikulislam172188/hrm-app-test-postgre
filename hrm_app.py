@@ -1936,7 +1936,7 @@ def kofil_pdf(d, hdr):
         c.setFillColor(colors.HexColor("#555555"))
         c.drawString(m, 8, f"Printed {dmy(today())}  |  {len(d) - 1} rows")
         c.restoreState()
-    appr = []
+    appr = [("", "")]                                    # 'Approved by' label only - no name (several sponsors)
     b = io.BytesIO()
     SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off, bottomMargin=m).build([
         Paragraph(f"<b>{html.escape(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
@@ -2016,6 +2016,7 @@ def kofil_xlsx(d, hdr):
     fr = last + 2
     ws.cell(fr, 1, "Prepared by").font = Font(size=9)
     ws.cell(fr + 1, 1, str(S("prepared_by") or "")).font = Font(bold=True)
+    ws.cell(fr, max(n - 2, 3), "Approved by").font = Font(size=9)
     c = ws.cell(fr + 3, 1, f"Printed {dmy(today())}  |  {len(d) - 1} rows")
     c.font = Font(size=8, color="555555")
     b = io.BytesIO()
