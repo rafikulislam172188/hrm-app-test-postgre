@@ -16,6 +16,8 @@ LBL = {"P": "🟢 P", "A": "🔴 A", "L": "🟡 L", "O": "⚪ O"}
 def _dmy(fn):
     def w(*a, **k):
         k.setdefault("format", "DD/MM/YYYY")
+        k.setdefault("min_value", date(1900, 1, 1))       # calendar: 1900 ... 2050 everywhere
+        k.setdefault("max_value", date(2050, 12, 31))
         try:
             return fn(*a, **k)
         except TypeError:
