@@ -1789,10 +1789,10 @@ def download(df, name, hdr="", uid=""):
 # ---------------- Kofil / Sponsor-wise summary (own design: company name + month on top, Company / Out labour bands, TOTAL row)
 _KH, _KT = "#92CDDC", "#31859C"            # heading fill / big title colour
 _KCOLS = ["S/L", "Sponsor Name", "Com. Person", "Com. Cash", "Com. Bank", "Com. Sub Total",
-          "Out Person", "Out Cash", "Out Bank", "Out Sub Total", "Total Salary", "Remarks"]
+          "Out Person", "Out Cash", "Out Bank", "Out Sub Total", "Total Salary"]
 _KHEAD = ["SL.NO", "SPONSOR NAME", "COM. PERSON", "CASH", "BANK", "COM. SUB TOTAL", "OUT PERSON", "CASH", "BANK", "OUT SUB TOTAL",
-          "TOTAL SALARY", "REMARKS"]
-_KGRP = [(0, 0), (1, 1), (2, 5), (6, 9), (10, 10), (11, 11)]          # column groups, each one gets its own box
+          "TOTAL SALARY"]
+_KGRP = [(0, 0), (1, 1), (2, 5), (6, 9), (10, 10)]          # column groups, each one gets its own box
 
 
 def kofil_df(p, names=()):
@@ -1809,7 +1809,7 @@ def kofil_df(p, names=()):
         rows.append({"S/L": str(i), "Sponsor Name": k, "Com. Person": int(c_.Code.nunique()) if len(c_) else 0, "Com. Cash": g(c_, "Cash"),
                      "Com. Bank": g(c_, "Bank"), "Com. Sub Total": g(c_, "Net"),
                      "Out Person": int(o_.Code.nunique()) if len(o_) else 0, "Out Cash": g(o_, "Cash"), "Out Bank": g(o_, "Bank"),
-                     "Out Sub Total": g(o_, "Net"), "Total Salary": g(x, "Net"), "Remarks": ""})
+                     "Out Sub Total": g(o_, "Net"), "Total Salary": g(x, "Net")})
     rows = [r for r in rows if r["Com. Person"] or r["Out Person"] or abs(r["Total Salary"]) >= 0.005 or abs(r["Com. Sub Total"]) >= 0.005
             or abs(r["Out Sub Total"]) >= 0.005]                      # a sponsor with no salary is not listed
     for i, r in enumerate(rows, 1):
@@ -1818,7 +1818,7 @@ def kofil_df(p, names=()):
     if d.empty:
         return d
     t = {c: d[c].sum() for c in _KCOLS[2:11]}
-    t.update({"S/L": "", "Sponsor Name": "TOTAL", "Remarks": ""})
+    t.update({"S/L": "", "Sponsor Name": "TOTAL"})
     return pd.concat([d, pd.DataFrame([t])], ignore_index=True)[_KCOLS]
 
 
@@ -1836,7 +1836,7 @@ def _kinfo(hdr):
     return [f"{h[0]}   |   Kofil: {getattr(hdr, 'kofil', 'All')}", f"{h[1]}   |   {h[2]}   |   {h[3]}"]
 
 
-_KSUB = "COMPANY AND OUT LABOUR SALARY SUMMARY"
+_KSUB = "Company & Out Labour Salary Summary"
 
 
 def _ktitle(hdr):
@@ -1847,7 +1847,7 @@ def _ktitle(hdr):
 def _kfmt(v, c):
     if c in ("Out Person", "Com. Person"):
         return str(int(v)) if v == v and v is not None else "0"
-    if c in ("S/L", "Sponsor Name", "Remarks"):
+    if c in ("S/L", "Sponsor Name"):
         return str(v)
     return "0" if (v is None or v != v or abs(float(v)) < 0.005) else f"{float(v):,.2f}"
 
@@ -1857,7 +1857,7 @@ def _kofil_html(d, hdr):
     th = f"background:{_KH};color:#000;font-weight:800;text-align:center;border:1px solid {hf};padding:4px 6px;"
     h1 = (f'<th rowspan="2" style="{th}">SL.NO</th><th rowspan="2" style="{th}">SPONSOR NAME</th>'
           f'<th colspan="4" style="{th}font-size:14px">COMPANY LABOUR SALARY</th><th colspan="4" style="{th}font-size:14px">OUT LABOUR SALARY</th>'
-          f'<th rowspan="2" style="{th}">TOTAL SALARY</th><th rowspan="2" style="{th}">REMARKS</th>')
+          f'<th rowspan="2" style="{th}">TOTAL SALARY</th>')
     h2 = "".join(f'<th style="{th}">{html.escape(x)}</th>' for x in _KHEAD[2:10])
     ends = {a for a, _ in _KGRP}, {b for _, b in _KGRP}
     last = len(d) - 1
@@ -1868,7 +1868,7 @@ def _kofil_html(d, hdr):
         for ci, (c, v) in enumerate(zip(_KCOLS, r)):
             st_ = ("border-left:1px solid #000;" if ci in ends[0] else "") + ("border-right:1px solid #000;" if ci in ends[1] else "")
             st_ += "text-align:center;" if c in ("S/L", "Com. Person", "Out Person") or (tot and c == "Sponsor Name") else \
-                   ("" if c in ("Sponsor Name", "Remarks") else "text-align:right;")
+                   ("" if c == "Sponsor Name" else "text-align:right;")
             tds += f'<td style="{st_}">{html.escape(_kfmt(v, c))}</td>'
         rows.append(f'<tr class="kt">{tds}</tr>' if tot else f"<tr>{tds}</tr>")
     css = (f'<style>.kf td{{border:1px solid #9fc3cf;padding:3px 7px;white-space:nowrap}}.kf tr.kt td{{background:{_KH};font-weight:800;'
@@ -1877,7 +1877,7 @@ def _kofil_html(d, hdr):
             f'<div style="text-align:center;font-size:26px;font-weight:900;color:{_KT};letter-spacing:.5px">{html.escape(_ktitle(hdr))}</div>'
             f'<div style="text-align:center;font-weight:800;font-size:15px;color:#1F3B4D">{_KSUB}</div>'
             f'<div style="text-align:center;font-weight:700;color:#595959">{html.escape(_kmonth(hdr))}</div>'
-            f'<div style="text-align:center;font-size:11px;color:#595959;margin-bottom:6px">{html.escape(_kinfo(hdr)[0])}<br>{html.escape(_kinfo(hdr)[1])}</div>'
+            f'<div style="text-align:left;font-size:11px;color:#595959;margin:2px 0 6px">{html.escape(_kinfo(hdr)[0])}<br>{html.escape(_kinfo(hdr)[1])}</div>'
             f'<table class="kf" style="border-collapse:collapse;font-size:13px;width:100%;border:1px solid #000"><thead><tr>{h1}</tr><tr>{h2}</tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>')
     if hasattr(st, "html"):
@@ -1900,12 +1900,12 @@ def kofil_pdf(d, hdr):
     nm = ParagraphStyle("kn", parent=sty["Normal"], fontName=fonts[0], fontSize=8.5, leading=10.5)
     cell = lambda v, c: Paragraph(html.escape(_kfmt(v, c)), nm) if c == "Sponsor Name" else _kfmt(v, c)
     sub = ["COM.\nPERSON", "CASH", "BANK", "COM. SUB\nTOTAL", "OUT\nPERSON", "CASH", "BANK", "OUT SUB\nTOTAL"]
-    data = [["SL.\nNO", "SPONSOR NAME", "COMPANY LABOUR SALARY", "", "", "", "OUT LABOUR SALARY", "", "", "", "TOTAL\nSALARY", "REMARKS"],
-            ["", ""] + sub + ["", ""]]
+    data = [["SL.\nNO", "SPONSOR NAME", "COMPANY LABOUR SALARY", "", "", "", "OUT LABOUR SALARY", "", "", "", "TOTAL\nSALARY"],
+            ["", ""] + sub + [""]]
     for r in d.itertuples(index=False):
         data.append([cell(v, c) for c, v in zip(_KCOLS, r)])
     W = ps[0] - 2 * m
-    ratio = [4.5, 25, 7.5, 9, 9, 10, 7.5, 9, 9, 10, 11, 10]
+    ratio = [4.5, 27, 8, 9.5, 9.5, 10.5, 8, 9.5, 9.5, 10.5, 12]
     wid = [W * x / sum(ratio) for x in ratio]
     n, last = len(data), len(data) - 1
     hx = colors.HexColor(_KH)
@@ -1919,14 +1919,17 @@ def kofil_pdf(d, hdr):
           ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#8fb8c6")),
           ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
           ("SPAN", (0, 0), (0, 1)), ("SPAN", (1, 0), (1, 1)), ("SPAN", (2, 0), (5, 0)), ("SPAN", (6, 0), (9, 0)),
-          ("SPAN", (10, 0), (10, 1)), ("SPAN", (11, 0), (11, 1)), ("LINEBELOW", (0, 1), (-1, 1), 1.0, colors.black),
+          ("SPAN", (10, 0), (10, 1)), ("LINEBELOW", (0, 1), (-1, 1), 1.0, colors.black),
           ("LINEABOVE", (0, last), (-1, last), 1.0, colors.black)]
     for a, b in _KGRP:
         ts.append(("BOX", (a, 0), (b, last), 1.0, colors.black))
     t = Table(data, colWidths=wid, repeatRows=2)
     t.setStyle(TableStyle(ts))
     info = _kinfo(hdr)
-    right = not lg or lg[3] != "Right"                      # filter lines sit level with the logo, on the opposite side
+    if lg:                                                  # filter lines: left aligned with the logo, right under it
+        x_info = m if lg[3] == "Left" else (ps[0] - m - lg[4]["total"] if lg[3] == "Right" else (ps[0] - lg[4]["total"]) / 2)
+    else:
+        x_info = m
 
     def foot(c, dd):
         _draw_logo(c, ps[0], ps[1], m, lg)
@@ -1934,15 +1937,14 @@ def kofil_pdf(d, hdr):
         c.setFont(fonts[0], 8)
         c.setFillColor(colors.HexColor("#333333"))
         for k_, ln in enumerate(info):
-            y_ = ps[1] - m - 9 - 12 * k_
-            c.drawRightString(ps[0] - m, y_, ln) if right else c.drawString(m, y_, ln)
+            c.drawString(x_info, ps[1] - m - (lg[2] if lg else 0) - 10 - 11 * k_, ln)
         c.setFont(fonts[0], 7.5)
         c.setFillColor(colors.HexColor("#555555"))
         c.drawString(m, 8, f"Printed {dmy(today())}  |  {len(d) - 1} rows")
         c.restoreState()
     appr = [("", "")]                                    # 'Approved by' label only - no name (several sponsors)
     b = io.BytesIO()
-    SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off, bottomMargin=m).build([
+    SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off + 22, bottomMargin=m).build([
         Paragraph(f"<b>{html.escape(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
                                                                         textColor=colors.HexColor(_KT), spaceAfter=0)),
         Paragraph(f"<b>{_KSUB}</b>", ParagraphStyle("ks", parent=sty["Normal"], fontName=fonts[1], fontSize=12, leading=15, alignment=1,
@@ -1972,50 +1974,53 @@ def kofil_xlsx(d, hdr):
     c.font, c.alignment = Font(bold=True, size=13, color="1F3B4D"), Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[2].height = 20
     ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=n)
-    c = ws.cell(3, 1, "\n".join([_kmonth(hdr)] + _kinfo(hdr)))
-    c.font, c.alignment = Font(size=9, bold=False, color="595959"), Alignment(horizontal="center", vertical="center", wrap_text=True)
-    ws.row_dimensions[3].height = 40
-    for ci, t in enumerate(["SL.NO", "SPONSOR NAME", "COMPANY LABOUR SALARY", "", "", "", "OUT LABOUR SALARY", "", "", "", "TOTAL SALARY", "REMARKS"], 1):
-        ws.cell(4, ci, t or None)
+    c = ws.cell(3, 1, _kmonth(hdr))
+    c.font, c.alignment = Font(bold=True, size=11, color="595959"), Alignment(horizontal="center")
+    for k_, ln in enumerate(_kinfo(hdr)):
+        ws.merge_cells(start_row=4 + k_, start_column=1, end_row=4 + k_, end_column=n)
+        c = ws.cell(4 + k_, 1, ln)
+        c.font, c.alignment = Font(size=9, color="404040"), Alignment(horizontal="left", vertical="center")
+    for ci, t in enumerate(["SL.NO", "SPONSOR NAME", "COMPANY LABOUR SALARY", "", "", "", "OUT LABOUR SALARY", "", "", "", "TOTAL SALARY"], 1):
+        ws.cell(6, ci, t or None)
     for ci, t in enumerate(_KHEAD[2:10], 3):
-        ws.cell(5, ci, t)
-    for a, b in ((1, 1), (2, 2), (11, 11), (12, 12)):
-        ws.merge_cells(start_row=4, start_column=a, end_row=5, end_column=b)
-    ws.merge_cells(start_row=4, start_column=3, end_row=4, end_column=6)
-    ws.merge_cells(start_row=4, start_column=7, end_row=4, end_column=10)
-    for r in (4, 5):
+        ws.cell(7, ci, t)
+    for a, b in ((1, 1), (2, 2), (11, 11)):
+        ws.merge_cells(start_row=6, start_column=a, end_row=7, end_column=b)
+    ws.merge_cells(start_row=6, start_column=3, end_row=6, end_column=6)
+    ws.merge_cells(start_row=6, start_column=7, end_row=6, end_column=10)
+    for r in (6, 7):
         for ci in range(1, n + 1):
             c = ws.cell(r, ci)
-            c.fill, c.font, c.alignment = fill, Font(bold=True, size=13 if r == 4 and 3 <= ci <= 10 else 11), Alignment(horizontal="center", vertical="center", wrap_text=True)
-    ws.row_dimensions[5].height = 30
-    first = 6
+            c.fill, c.font, c.alignment = fill, Font(bold=True, size=13 if r == 6 and 3 <= ci <= 10 else 11), Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[7].height = 30
+    first = 8
     for ri, row in enumerate(d.itertuples(index=False), first):
         for ci, (c_, v) in enumerate(zip(_KCOLS, row), 1):
             if c_ in ("Out Person", "Com. Person"):
                 v = int(v) if v == v else 0
-            elif c_ not in ("S/L", "Sponsor Name", "Remarks"):
+            elif c_ not in ("S/L", "Sponsor Name"):
                 v = float(v) if v == v else 0.0
             c = ws.cell(ri, ci, v)
             if isinstance(v, float):
                 c.number_format = '#,##0.00_-;-#,##0.00_-;0_-'
-            c.alignment = Alignment(horizontal="center" if c_ in ("S/L", "Com. Person", "Out Person") else "left" if c_ in ("Sponsor Name", "Remarks") else "right", vertical="center")
+            c.alignment = Alignment(horizontal="center" if c_ in ("S/L", "Com. Person", "Out Person") else "left" if c_ == "Sponsor Name" else "right", vertical="center")
     last = first + len(d) - 1
     for ci in range(1, n + 1):
         c = ws.cell(last, ci)
         c.fill, c.font = fill, Font(bold=True)
     ws.cell(last, 2).alignment = Alignment(horizontal="center")
-    for ri in range(4, last + 1):
+    for ri in range(6, last + 1):
         ws.row_dimensions[ri].height = ws.row_dimensions[ri].height or (20 if ri >= first else None)
         for ci in range(1, n + 1):
             ws.cell(ri, ci).border = Border(left=thin, right=thin, top=thin, bottom=thin)
     for a, b in _KGRP:
-        for ri in range(4, last + 1):
+        for ri in range(6, last + 1):
             for ci in range(a + 1, b + 2):
                 c = ws.cell(ri, ci)
                 bd = c.border
                 c.border = Border(left=blk if ci == a + 1 else bd.left, right=blk if ci == b + 1 else bd.right,
-                                  top=blk if ri == 4 else bd.top, bottom=blk if ri == last else bd.bottom)
-    for ci, w in enumerate([7, 38, 11, 13, 13, 15, 11, 13, 13, 15, 16, 18], 1):
+                                  top=blk if ri == 6 else bd.top, bottom=blk if ri == last else bd.bottom)
+    for ci, w in enumerate([7, 38, 11, 13, 13, 15, 11, 13, 13, 15, 16], 1):
         ws.column_dimensions[L(ci)].width = w
     ws.freeze_panes = ws.cell(first, 3)
     ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = "landscape", 1, 0
