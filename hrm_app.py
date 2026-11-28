@@ -1828,6 +1828,14 @@ def _kmonth(hdr):
     return f"For the Month of  {mm.group(1)} - {mm.group(2)}" if mm else m.replace("For the month of", "For the Month of")
 
 
+def _kinfo(hdr):
+    """The filter text in two short lines (company is left out - it is the big title)."""
+    h = list(getattr(hdr, "left", []) or [])
+    if len(h) < 4:
+        return [str(hdr), ""]
+    return [f"{h[0]}   |   Kofil: {getattr(hdr, 'kofil', 'All')}", f"{h[1]}   |   {h[2]}   |   {h[3]}"]
+
+
 def _ktitle(hdr):
     c = str(getattr(hdr, "co", "") or "")
     return (S("company") if c in ("", "All") else c).upper()
@@ -1864,7 +1872,8 @@ def _kofil_html(d, hdr):
            f'border-top:1px solid #000;border-bottom:1px solid #000}}.kf tbody tr:last-child td{{border-bottom:1px solid #000}}</style>')
     page = (css + f'<div style="overflow:auto;max-height:640px;background:#fff;border-radius:8px;padding:6px">'
             f'<div style="text-align:center;font-size:26px;font-weight:900;color:{_KT};letter-spacing:.5px">{html.escape(_ktitle(hdr))}</div>'
-            f'<div style="text-align:center;font-weight:700;color:#595959;margin-bottom:6px">{html.escape(_kmonth(hdr))}</div>'
+            f'<div style="text-align:center;font-weight:700;color:#595959">{html.escape(_kmonth(hdr))}</div>'
+            f'<div style="text-align:center;font-size:11px;color:#595959;margin-bottom:6px">{html.escape(_kinfo(hdr)[0])}<br>{html.escape(_kinfo(hdr)[1])}</div>'
             f'<table class="kf" style="border-collapse:collapse;font-size:13px;width:100%;border:1px solid #000"><thead><tr>{h1}</tr><tr>{h2}</tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>')
     if hasattr(st, "html"):
@@ -1912,15 +1921,28 @@ def kofil_pdf(d, hdr):
         ts.append(("BOX", (a, 0), (b, last), 1.0, colors.black))
     t = Table(data, colWidths=wid, repeatRows=2)
     t.setStyle(TableStyle(ts))
-    foot = lambda c, dd: _draw_logo(c, ps[0], ps[1], m, lg)
-    appr = approvers(hdr, d.rename(columns={"Sponsor Name": "Sponsor"}).iloc[:-1])
+    info = _kinfo(hdr)
+    right = not lg or lg[3] != "Right"                      # filter lines sit level with the logo, on the opposite side
+
+    def foot(c, dd):
+        _draw_logo(c, ps[0], ps[1], m, lg)
+        c.saveState()
+        c.setFont(fonts[0], 8)
+        c.setFillColor(colors.HexColor("#333333"))
+        for k_, ln in enumerate(info):
+            y_ = ps[1] - m - 9 - 12 * k_
+            c.drawRightString(ps[0] - m, y_, ln) if right else c.drawString(m, y_, ln)
+        c.setFont(fonts[0], 7.5)
+        c.setFillColor(colors.HexColor("#555555"))
+        c.drawString(m, 8, f"Printed {dmy(today())}  |  {len(d) - 1} rows")
+        c.restoreState()
+    appr = []
     b = io.BytesIO()
     SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off, bottomMargin=m).build([
         Paragraph(f"<b>{html.escape(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
                                                                         textColor=colors.HexColor(_KT), spaceAfter=0)),
         Paragraph(f"<b>{html.escape(_kmonth(hdr))}</b>", ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
                                                                          alignment=1, textColor=colors.HexColor("#595959"), spaceAfter=6)),
-        Paragraph(str(hdr), sm), Paragraph(f"Printed {dmy(today())}  |  {len(d) - 1} rows", sm),
         Spacer(1, 4), t, Spacer(1, 8), _sign_block(sum(wid), appr)], onFirstPage=foot, onLaterPages=foot)
     return b.getvalue()
 
@@ -1943,8 +1965,9 @@ def kofil_xlsx(d, hdr):
     c = ws.cell(2, 1, _kmonth(hdr))
     c.font, c.alignment = Font(bold=True, size=11, color="595959"), Alignment(horizontal="center")
     ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=n)
-    c = ws.cell(3, 1, f"{hdr}   |   Printed {dmy(today())}")
-    c.font, c.alignment = Font(size=8, color="595959"), Alignment(horizontal="center")
+    c = ws.cell(3, 1, "\n".join(_kinfo(hdr)))
+    c.font, c.alignment = Font(size=9, color="595959"), Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[3].height = 26
     for ci, t in enumerate(["SL.NO", "SPONSOR NAME", "COMPANY LABOUR SALARY", "", "", "", "OUT LABOUR SALARY", "", "", "", "TOTAL SALARY", "REMARKS"], 1):
         ws.cell(4, ci, t or None)
     for ci, t in enumerate(_KHEAD[2:10], 3):
@@ -1993,10 +2016,8 @@ def kofil_xlsx(d, hdr):
     fr = last + 2
     ws.cell(fr, 1, "Prepared by").font = Font(size=9)
     ws.cell(fr + 1, 1, str(S("prepared_by") or "")).font = Font(bold=True)
-    for k_, (spn_, name_) in enumerate(getattr(hdr, "appr", [])):
-        col = max(n - 2 - 4 * k_, 3)
-        ws.cell(fr, col, "Approved by" + (f" ({spn_})" if len(getattr(hdr, "appr", [])) > 1 else "")).font = Font(size=9)
-        ws.cell(fr + 1, col, name_).font = Font(bold=True)
+    c = ws.cell(fr + 3, 1, f"Printed {dmy(today())}  |  {len(d) - 1} rows")
+    c.font = Font(size=8, color="555555")
     b = io.BytesIO()
     wb.save(b)
     return b.getvalue()
@@ -2004,7 +2025,6 @@ def kofil_xlsx(d, hdr):
 
 def kofil_show(d, hdr, uid=""):
     _kofil_html(d, hdr)
-    hdr.appr = approvers(hdr, d.rename(columns={"Sponsor Name": "Sponsor"}).iloc[:-1])
     nm = "Kofil_wise"
     c = st.columns([1, 1.3, 1.3, 6])
     c[0].download_button("⬇ CSV", _csv_bytes(d), f"{nm}_{today()}.csv", "text/csv", key="csv_k" + uid,
