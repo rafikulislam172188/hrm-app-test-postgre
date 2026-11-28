@@ -493,7 +493,7 @@ def payslip_pdf(r, d1, d2):
     y = 800
     c.setFont("Helvetica-Bold", 16); c.drawString(50, y, f"{S('company')} - PAYSLIP"); y -= 25
     c.setFont("Helvetica", 11); c.drawString(50, y, f"Period: {d1} to {d2}"); y -= 30
-    money = {"Monthly Basic Rate", "Hr Rate", "OT Rate", "Basic", "Food", "Special Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex.hrs Pay", "Allowances", "Bonus", "Advance", "Absent Ded", "Deduction", "Net"}
+    money = {"Monthly Basic", "Monthly Basic Rate", "Hr Rate", "OT Rate", "Basic", "Food", "Special Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex.hrs Pay", "Allowances", "Bonus", "Advance", "Absent Ded", "Ab. Ded", "Sp. Allow", "Deduction", "Net"}
     for k in r.index:
         if k in ("Invoice", "Bank", "Cash"):
             continue
@@ -1003,7 +1003,7 @@ def apply_f(df, sec=(), lt=(), pt=(), spn=(), co=(), qs=""):
     return df
 
 
-RATECOLS = {"rate", "Rate", "Monthly Basic Rate", "Hr Rate", "OT Rate", "OT_Rate", "ot_rate", "bill_rate", "Rate/hr", "active",
+RATECOLS = {"rate", "Rate", "Monthly Basic Rate", "Monthly Basic", "Hr Rate", "OT Rate", "OT_Rate", "ot_rate", "bill_rate", "Rate/hr", "active",
             "id", "monthly_basic_rate", "current_basic", "hr_rate", "Years", "Monthly wage", "cycle_day"}
 
 
@@ -1018,7 +1018,7 @@ def add_total(df, total=True):
     d.insert(0, "S/L", [str(i) for i in range(1, len(d) + 1)]) if "S/L" not in d.columns else d.__setitem__("S/L", d["S/L"].astype(str))
     isn = lambda c: pd.api.types.is_numeric_dtype(d[c]) and not pd.api.types.is_bool_dtype(d[c])
     num = [c for c in d.columns if isn(c) and c not in RATECOLS and "rate" not in str(c).lower()]
-    keep = [c for c in d.columns if c == "Monthly Basic Rate" and c not in num]   # payroll: total of the monthly basic rates too
+    keep = [c for c in d.columns if c in ("Monthly Basic Rate", "Monthly Basic") and c not in num]   # payroll: total of the monthly basic rates too
     if not total or not (num or keep):
         return d
     t = {c: (float("nan") if isn(c) else "") for c in d.columns}
@@ -1422,11 +1422,11 @@ def _pdf_style(fs, istot, rowpad=1.5, fonts=("Helvetica", "Helvetica-Bold")):
 
 PAY_GROUPS = [
     ("Employee Details", ["Code", "Name", "Join Date", "Iqama ID", "Passport No", "Company", "Section", "Sponsor", "Labour", "Pay",
-                          "Mode", "Monthly Basic Rate", "Hr Rate", "OT Rate"]),
+                          "Mode", "Monthly Basic", "Hr Rate", "OT Rate"]),
     ("Attendance Details", ["Days", "Leave", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]),
-    ("Salary Details", ["Basic", "Food", "Special Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex Days", "Ex.hrs Pay",
-                        "Bonus", "Advance", "Absent Ded", "Deduction", "Net"]),
-    ("Remarks", ["Bank", "Cash", "Signature", "Finger", "W.Place"])]
+    ("Salary Details", ["Basic", "Food", "Sp. Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex Days", "Ex.hrs Pay",
+                        "Bonus", "Advance", "Ab. Ded", "Deduction", "Net"]),
+    ("Remarks", ["Bank", "Cash", "Emp. Signature", "Emp. Finger", "W.Place"])]
 _PGROUP = {c: g for g, cs in PAY_GROUPS for c in cs}
 
 
@@ -1799,6 +1799,8 @@ def view_pay(p):
     for c in ("Monthly Basic Rate", "Hr Rate"):
         d[c] = d[c].where(d[c] != 0, "")
     d = sign(d)
+    d = d.rename(columns={"Monthly Basic Rate": "Monthly Basic", "Special Allow": "Sp. Allow", "Absent Ded": "Ab. Ded",
+                          "Signature": "Emp. Signature", "Finger": "Emp. Finger"})
     d["W.Place"] = p["W.Place"].values if "W.Place" in p.columns else ""   # always shown; filled only for workers who worked at 2 / 3 places
     return d
 
