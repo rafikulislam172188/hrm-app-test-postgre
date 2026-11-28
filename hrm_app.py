@@ -1810,6 +1810,10 @@ def kofil_df(p, names=()):
                      "Com. Bank": g(c_, "Bank"), "Com. Sub Total": g(c_, "Net"),
                      "Out Person": int(o_.Code.nunique()) if len(o_) else 0, "Out Cash": g(o_, "Cash"), "Out Bank": g(o_, "Bank"),
                      "Out Sub Total": g(o_, "Net"), "Total Salary": g(x, "Net"), "Remarks": ""})
+    rows = [r for r in rows if r["Com. Person"] or r["Out Person"] or abs(r["Total Salary"]) >= 0.005 or abs(r["Com. Sub Total"]) >= 0.005
+            or abs(r["Out Sub Total"]) >= 0.005]                      # a sponsor with no salary is not listed
+    for i, r in enumerate(rows, 1):
+        r["S/L"] = str(i)
     d = pd.DataFrame(rows, columns=_KCOLS)
     if d.empty:
         return d
@@ -1830,13 +1834,11 @@ def _ktitle(hdr):
 
 
 def _kfmt(v, c):
-    if c == "Out Person":
-        return "-" if not v else str(int(v))
-    if c == "Com. Person":
-        return str(int(v))
+    if c in ("Out Person", "Com. Person"):
+        return str(int(v)) if v == v and v is not None else "0"
     if c in ("S/L", "Sponsor Name", "Remarks"):
         return str(v)
-    return "-" if (v is None or v != v or abs(float(v)) < 0.005) else f"{float(v):,.2f}"
+    return "0" if (v is None or v != v or abs(float(v)) < 0.005) else f"{float(v):,.2f}"
 
 
 def _kofil_html(d, hdr):
@@ -1881,6 +1883,7 @@ def kofil_pdf(d, hdr):
     lg = _logo()
     off = lg[2] + 4 if lg else 0
     sty = getSampleStyleSheet()
+    sm = ParagraphStyle("ksm", parent=sty["Normal"], fontSize=8, leading=10)
     nm = ParagraphStyle("kn", parent=sty["Normal"], fontName=fonts[0], fontSize=8.5, leading=10.5)
     cell = lambda v, c: Paragraph(html.escape(_kfmt(v, c)), nm) if c == "Sponsor Name" else _kfmt(v, c)
     sub = ["COM.\nPERSON", "CASH", "BANK", "COM. SUB\nTOTAL", "OUT\nPERSON", "CASH", "BANK", "OUT SUB\nTOTAL"]
@@ -1917,7 +1920,8 @@ def kofil_pdf(d, hdr):
                                                                         textColor=colors.HexColor(_KT), spaceAfter=0)),
         Paragraph(f"<b>{html.escape(_kmonth(hdr))}</b>", ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
                                                                          alignment=1, textColor=colors.HexColor("#595959"), spaceAfter=6)),
-        t, Spacer(1, 8), _sign_block(sum(wid), appr)], onFirstPage=foot, onLaterPages=foot)
+        Paragraph(str(hdr), sm), Paragraph(f"Printed {dmy(today())}  |  {len(d) - 1} rows", sm),
+        Spacer(1, 4), t, Spacer(1, 8), _sign_block(sum(wid), appr)], onFirstPage=foot, onLaterPages=foot)
     return b.getvalue()
 
 
@@ -1938,6 +1942,9 @@ def kofil_xlsx(d, hdr):
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=n)
     c = ws.cell(2, 1, _kmonth(hdr))
     c.font, c.alignment = Font(bold=True, size=11, color="595959"), Alignment(horizontal="center")
+    ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=n)
+    c = ws.cell(3, 1, f"{hdr}   |   Printed {dmy(today())}")
+    c.font, c.alignment = Font(size=8, color="595959"), Alignment(horizontal="center")
     for ci, t in enumerate(["SL.NO", "SPONSOR NAME", "COMPANY LABOUR SALARY", "", "", "", "OUT LABOUR SALARY", "", "", "", "TOTAL SALARY", "REMARKS"], 1):
         ws.cell(4, ci, t or None)
     for ci, t in enumerate(_KHEAD[2:10], 3):
@@ -1959,10 +1966,8 @@ def kofil_xlsx(d, hdr):
             elif c_ not in ("S/L", "Sponsor Name", "Remarks"):
                 v = float(v) if v == v else 0.0
             c = ws.cell(ri, ci, v)
-            if c_ == "Out Person":
-                c.number_format = '0;-0;"-"'
-            elif isinstance(v, float):
-                c.number_format = '#,##0.00_-;-#,##0.00_-;"-"_-'
+            if isinstance(v, float):
+                c.number_format = '#,##0.00_-;-#,##0.00_-;0_-'
             c.alignment = Alignment(horizontal="center" if c_ in ("S/L", "Com. Person", "Out Person") else "left" if c_ in ("Sponsor Name", "Remarks") else "right", vertical="center")
     last = first + len(d) - 1
     for ci in range(1, n + 1):
