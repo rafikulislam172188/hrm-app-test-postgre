@@ -1926,25 +1926,22 @@ def kofil_pdf(d, hdr):
     t = Table(data, colWidths=wid, repeatRows=2)
     t.setStyle(TableStyle(ts))
     info = _kinfo(hdr)
-    if lg:                                                  # filter lines: left aligned with the logo, right under it
-        x_info = m if lg[3] == "Left" else (ps[0] - m - lg[4]["total"] if lg[3] == "Right" else (ps[0] - lg[4]["total"]) / 2)
-    else:
-        x_info = m
+    gap = 6                                                 # filter lines sit on the left, level with the company-name line
 
     def foot(c, dd):
         _draw_logo(c, ps[0], ps[1], m, lg)
         c.saveState()
-        c.setFont(fonts[0], 8)
+        c.setFont(fonts[0], 6.5)
         c.setFillColor(colors.HexColor("#333333"))
         for k_, ln in enumerate(info):
-            c.drawString(x_info, ps[1] - m - (lg[2] if lg else 0) - 10 - 11 * k_, ln)
+            c.drawString(m, ps[1] - m - off - gap - 9 - 9 * k_, ln)
         c.setFont(fonts[0], 7.5)
         c.setFillColor(colors.HexColor("#555555"))
         c.drawString(m, 8, f"Printed {dmy(today())}  |  {len(d) - 1} rows")
         c.restoreState()
     appr = [("", "")]                                    # 'Approved by' label only - no name (several sponsors)
     b = io.BytesIO()
-    SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off + 22, bottomMargin=m).build([
+    SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off + gap, bottomMargin=m).build([
         Paragraph(f"<b>{html.escape(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
                                                                         textColor=colors.HexColor(_KT), spaceAfter=0)),
         Paragraph(f"<b>{_KSUB}</b>", ParagraphStyle("ks", parent=sty["Normal"], fontName=fonts[1], fontSize=12, leading=15, alignment=1,
