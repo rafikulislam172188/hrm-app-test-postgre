@@ -423,8 +423,13 @@ def pw(p):
 
 
 def _inc_since():
+    """Locked automatically on first use (today): workers who had ALREADY completed the years by then never get the automatic increase."""
+    v = str(S("inc_from") or "").strip()
+    if not v:
+        v = str(today())
+        q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", ("inc_from", v), fetch=False)
     try:
-        return date.fromisoformat(str(S("inc_from"))[:10])
+        return date.fromisoformat(v[:10])
     except ValueError:
         return None
 
@@ -674,7 +679,7 @@ def _selcol():
 
 SCHEMA_VERSION = "2026-11-28d"   # change this whenever tables/settings change
 DEFAULTS = {"company": "My Company", "currency": "SAR", "timezone": "Asia/Riyadh",
-                "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "2026-11-27", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B"}
+                "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B"}
 
 
 def init():
@@ -3141,19 +3146,16 @@ elif page == "Settings":
         iy = st.number_input("Basic increase: after every how many years of service", 0, 20, int(float(S("inc_years"))))
         ia = st.number_input("Basic increase: amount added to the monthly basic (0 = off)", 0.0, 100000.0, float(S("inc_amount")))
         ir = st.selectbox("Repeat the increase after every such period? (No = only once)", ["Yes", "No"], 0 if S("inc_repeat") == "Yes" else 1)
-        try:
-            _if = date.fromisoformat(str(S("inc_from"))[:10])
-        except ValueError:
-            _if = date(2026, 11, 27)
-        ifr = st.date_input("Auto increase cut-off date: workers who have ALREADY completed the years above on this date get NO automatic increase; "
-                            "workers who will complete the years after this date get it", _if)
+        _isn = _inc_since()
+        st.caption(f"Automatic basic increase starts only for workers who complete the years AFTER {_isn.strftime('%d/%m/%Y') if _isn else '-'} "
+                   "(this date was locked automatically; workers who had already completed the years by then get no automatic increase).")
         bk = st.selectbox("Show the Bulk Attendance menu (enter many days at once)", ["Yes", "No"], 0 if S("bulk_on") == "Yes" else 1)
         c = st.columns(2)
         mon = c[0].selectbox("Dashboard scrolling text (ON / OFF)", ["Yes", "No"], 0 if S("marquee_on") == "Yes" else 1)
         mtx = c[1].text_input("Dashboard scrolling text", S("marquee_text"))
         if st.form_submit_button("Save"):
             for k, v in dict(company=co, currency=cu, timezone=tz, std_hours=sh, work_days=wd,
-                             ot_mult=ot, date_fmt=df_, gosi_pct=gp, gosi_nat=gn, vat_pct=vp, weekend=days.index(wk), def_normal=dn, def_ot=do_, inc_years=iy, inc_amount=ia, inc_repeat=ir, inc_from=str(ifr), bulk_on=bk, marquee_on=mon, marquee_text=mtx).items():
+                             ot_mult=ot, date_fmt=df_, gosi_pct=gp, gosi_nat=gn, vat_pct=vp, weekend=days.index(wk), def_normal=dn, def_ot=do_, inc_years=iy, inc_amount=ia, inc_repeat=ir, bulk_on=bk, marquee_on=mon, marquee_text=mtx).items():
                 q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)), fetch=False)
             st.success("Saved"); st.rerun()
     st.divider()
