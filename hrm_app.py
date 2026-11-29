@@ -464,6 +464,8 @@ def eff_rate(rate, join, d):
 
 def ot_rate_of(rate, pay_type, ot_rate, ref, join=None):
     """OT rate/hour: the employee's own OT rate, else hourly rate (Hourly) or daily rate/std hrs x multiplier (Monthly)."""
+    if ot_rate and ot_rate < 0:
+        return 0.0                                                     # -1 = this employee gets no OT
     if ot_rate and ot_rate > 0:
         return round(ot_rate, 2)
     if pay_type != "Monthly":
@@ -2255,7 +2257,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
             base_r = card[0] if card and card[0] is not None else r.rate        # basic of this place
             fd_r = card[1] if card and card[1] is not None else (0.0 if c_fd == "No" else r.food_allow)
             otx_ = card[2] if card and card[2] is not None and card[2] > 0 else None
-            ot_on = otx_ is not None or c_ot != "No"                            # OT paid here? (company No, unless his card has an OT rate)
+            ot_on = otx_ is not None or (c_ot != "No" and not (r.ot_rate is not None and r.ot_rate < 0))                            # OT paid here? (company No, unless his card has an OT rate)
             ot_base = otx_ if otx_ is not None else r.ot_rate
             sp_r = card[3] if card and card[3] is not None else r.special_allow
             pres = [x for x in g if x[1] == "Present"]
@@ -2705,8 +2707,8 @@ elif page == "Employees":
         food = c[0].number_input("Food allowance / month" + sfx, 0.0, key=f"e13{v}", disabled=hr_)
         spa = c[1].number_input("Special allowance / month" + sfx, 0.0, key=f"e19{v}", disabled=hr_)
         oth = c[2].number_input("Other allowance / month" + sfx, 0.0, key=f"e20{v}", disabled=hr_)
-        own_ot = c[3].toggle("Own OT rate (off = automatic)", False, key=f"e14t{v}")
-        otr = c[3].number_input("OT rate / hour", 0.0, key=f"e14{v}") if own_ot else 0.0
+        own_ot = c[3].toggle("OT rate (off = no OT)", False, key=f"e14t{v}")
+        otr = c[3].number_input("OT rate / hour", 0.0, key=f"e14{v}") if own_ot else -1.0
         st.markdown("**💳 Rate cards (optional)** - his OWN rates at a company (e.g. a different Basic there). Add a row per company; blank = his usual value / the company rule. "
                     "You can also add or change cards later in Transfer → 💳 Rate cards.")
         rc_new = st.data_editor(
