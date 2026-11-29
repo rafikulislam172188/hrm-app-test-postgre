@@ -2705,7 +2705,15 @@ elif page == "Employees":
         food = c[0].number_input("Food allowance / month" + sfx, 0.0, key=f"e13{v}", disabled=hr_)
         spa = c[1].number_input("Special allowance / month" + sfx, 0.0, key=f"e19{v}", disabled=hr_)
         oth = c[2].number_input("Other allowance / month" + sfx, 0.0, key=f"e20{v}", disabled=hr_)
-        otr = c[3].number_input("OT rate / hour (0 = auto)", 0.0, key=f"e14{v}")
+        own_ot = c[3].toggle("Own OT rate (off = automatic)", False, key=f"e14t{v}")
+        otr = c[3].number_input("OT rate / hour", 0.0, key=f"e14{v}") if own_ot else 0.0
+        st.markdown("**💳 Rate cards (optional)** - his OWN rates at a company (e.g. a different Basic there). Add a row per company; blank = his usual value / the company rule. "
+                    "You can also add or change cards later in Transfer → 💳 Rate cards.")
+        rc_new = st.data_editor(
+            pd.DataFrame({"Company": pd.Series([], dtype=str), "Basic": pd.Series([], dtype=float), "Food": pd.Series([], dtype=float),
+                          "OT Rate": pd.Series([], dtype=float), "Special Allow": pd.Series([], dtype=float), "Bonus": pd.Series([], dtype=str)}),
+            num_rows="dynamic", hide_index=True, use_container_width=True, key=f"e_rc{v}",
+            column_config={**_CARD_CFG, "Company": st.column_config.SelectboxColumn("Company", options=cm.name.tolist())})
         c = st.columns(4)
         bill = c[0].number_input("Bill rate / hour (client invoice)", 0.0, key=f"e15{v}")
         ph, jd = c[1].text_input("Phone", key=f"e16{v}"), c[2].date_input("Join date", today(), key=f"e17{v}")
@@ -2720,6 +2728,12 @@ elif page == "Employees":
                               rate=rate, food_allow=0.0 if hr_ else food, special_allow=0.0 if hr_ else spa,
                               other_allow=0.0 if hr_ else oth, ot_rate=otr, bill_rate=bill, phone=ph,
                               join_date=str(jd), id_expiry=str(exp)))
+                eid_ = q("SELECT id FROM employees WHERE code=?", (code,))
+                if len(eid_):
+                    cmap_ = {n_: int(i_) for i_, n_ in zip(cm.id, cm.name)}
+                    for _, rw in rc_new.iterrows():
+                        if isinstance(rw["Company"], str) and rw["Company"] in cmap_:
+                            card_save(int(eid_.id.iloc[0]), cmap_[rw["Company"]], rw["Basic"], rw["Food"], rw["OT Rate"], rw["Special Allow"], rw["Bonus"])
                 st.session_state["empv"], st.session_state["flash_emp"] = v + 1, f"Saved {code}"
                 st.rerun()
     with st.expander("📥 Bulk import employees (Excel / CSV)"):
