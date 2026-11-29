@@ -545,6 +545,34 @@ def do_transfer(r, co, dp, sp, day, note, upd):
               (*[v_ for _, v_ in sets], int(r.id), str(day)), fetch=False)
 
 
+def _cv(v):
+    """Blank / NaN -> None, else float."""
+    try:
+        return None if v is None or v == "" or pd.isna(v) else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def card_save(emp_id, cid, basic, food, ot, sp, bn):
+    """One rate card = this worker's own Basic / Food / OT rate / Special allow / Bonus (Yes / No) at ONE company. Blank = use the usual value.
+    A card with every value blank is removed."""
+    vals = [_cv(basic), _cv(food), _cv(ot), _cv(sp)]
+    bn = bn if bn in ("Yes", "No") else None
+    if all(v is None for v in vals) and bn is None:
+        q("DELETE FROM emp_rates WHERE emp_id=? AND company_id=?", (int(emp_id), int(cid)), fetch=False)
+        return
+    q("INSERT INTO emp_rates(emp_id,company_id,basic,food,ot_rate,special,bonus) VALUES(?,?,?,?,?,?,?) ON CONFLICT(emp_id, company_id) DO UPDATE SET "
+      "basic=excluded.basic, food=excluded.food, ot_rate=excluded.ot_rate, special=excluded.special, bonus=excluded.bonus",
+      (int(emp_id), int(cid), *vals, bn), fetch=False)
+
+
+_CARD_CFG = {"Basic": st.column_config.NumberColumn("Basic", min_value=0.0, format="%.2f"),
+             "Food": st.column_config.NumberColumn("Food", min_value=0.0, format="%.2f"),
+             "OT Rate": st.column_config.NumberColumn("OT Rate", min_value=0.0, format="%.2f"),
+             "Special Allow": st.column_config.NumberColumn("Special Allow", min_value=0.0, format="%.2f"),
+             "Bonus": st.column_config.SelectboxColumn("Bonus", options=["", "Yes", "No"])}
+
+
 def emp_history(r):
     """(timeline of joining/transfers, places worked from attendance) for one employee."""
     tr = q(TRF_SEL + TRF_J + " WHERE t.emp_id=? ORDER BY t.day, t.id", (int(r.id),))
@@ -677,7 +705,7 @@ def _selcol():
         return st.column_config.SelectboxColumn(options=["", "P", "A", "L", "O"])
 
 
-SCHEMA_VERSION = "2026-11-28d"   # change this whenever tables/settings change
+SCHEMA_VERSION = "2026-11-29a"   # change this whenever tables/settings change
 DEFAULTS = {"company": "My Company", "currency": "SAR", "timezone": "Asia/Riyadh",
                 "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B"}
 
@@ -704,6 +732,8 @@ def init():
     q("CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY, name TEXT UNIQUE, vat TEXT)", fetch=False)
     q("CREATE TABLE IF NOT EXISTS costs(id INTEGER PRIMARY KEY, day TEXT, category TEXT, emp_id INT, company_id INT, amount REAL, note TEXT)", fetch=False)
     q("CREATE TABLE IF NOT EXISTS bank_pay(id INTEGER PRIMARY KEY, emp_id INT, period_from TEXT, amount REAL, UNIQUE(emp_id, period_from))", fetch=False)
+    q("CREATE TABLE IF NOT EXISTS emp_rates(id INTEGER PRIMARY KEY, emp_id INT, company_id INT, basic REAL, food REAL, ot_rate REAL, special REAL, bonus TEXT, "
+      "UNIQUE(emp_id, company_id))", fetch=False)
     q("CREATE TABLE IF NOT EXISTS heavy_allow(id INTEGER PRIMARY KEY, company_id INT, dept_id INT, amount REAL DEFAULT 0, UNIQUE(company_id, dept_id))", fetch=False)
     q("CREATE TABLE IF NOT EXISTS exh_rules(id INTEGER PRIMARY KEY, company_id INT, dept_id INT, mode TEXT, hours REAL DEFAULT 10, UNIQUE(company_id, dept_id))", fetch=False)
     q("CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY, ts TEXT, usr TEXT, action TEXT, tbl TEXT, detail TEXT)", fetch=False)
@@ -715,7 +745,7 @@ def init():
         from_sponsor INT, to_company INT, to_dept INT, to_sponsor INT, note TEXT)""", fetch=False)
     for t_, c_ in [("employees", "id_expiry TEXT"), ("employees", "company_id INT"), ("employees", "food_allow REAL DEFAULT 0"),
                    ("employees", "ot_rate REAL DEFAULT 0"), ("employees", "bill_rate REAL DEFAULT 0"),
-                   ("employees", "pay_mode TEXT DEFAULT 'Bank'"), ("attendance", "company_id INT"), ("attendance", "dept_id INT"), ("attendance", "ot_hours REAL"), ("employees", "passport_no TEXT"), ("attendance", "sponsor_id INT"), ("companies", "cycle_day INT DEFAULT 1"), ("employees", "special_allow REAL DEFAULT 0"), ("employees", "other_allow REAL DEFAULT 0"), ("companies", "exh_mode TEXT DEFAULT 'Off'"), ("companies", "exh_hours REAL DEFAULT 10"), ("sponsors", "approved_by TEXT"), ("users", "perms TEXT"), ("users", "lock_ok INT DEFAULT 0"), ("companies", "cycle_month TEXT DEFAULT 'Start'"), ("employees", "bank_amount REAL DEFAULT 0")]:
+                   ("employees", "pay_mode TEXT DEFAULT 'Bank'"), ("attendance", "company_id INT"), ("attendance", "dept_id INT"), ("attendance", "ot_hours REAL"), ("employees", "passport_no TEXT"), ("attendance", "sponsor_id INT"), ("companies", "cycle_day INT DEFAULT 1"), ("employees", "special_allow REAL DEFAULT 0"), ("employees", "other_allow REAL DEFAULT 0"), ("companies", "exh_mode TEXT DEFAULT 'Off'"), ("companies", "exh_hours REAL DEFAULT 10"), ("sponsors", "approved_by TEXT"), ("users", "perms TEXT"), ("users", "lock_ok INT DEFAULT 0"), ("companies", "cycle_month TEXT DEFAULT 'Start'"), ("employees", "bank_amount REAL DEFAULT 0"), ("companies", "ot_paid TEXT DEFAULT 'Yes'"), ("companies", "food_paid TEXT DEFAULT 'Yes'"), ("companies", "bonus_paid TEXT DEFAULT 'Yes'"), ("companies", "need_card TEXT DEFAULT 'No'"), ("heavy_allow", "mode TEXT DEFAULT 'Amount'")]:
         try:
             q(f"ALTER TABLE {t_} ADD COLUMN {c_}", fetch=False)
         except Exception:
@@ -725,7 +755,7 @@ def init():
     if not PG:
         q("PRAGMA journal_mode=WAL", fetch=False)   # several people can read while one saves
     for ix in ("attendance(day)", "attendance(company_id)", "adjustments(day)", "adjustments(emp_id)", "costs(day)",
-               "leaves(emp_id)", "transfers(emp_id)", "employees(company_id)", "audit_log(ts)", "audit_log(usr)"):
+               "leaves(emp_id)", "transfers(emp_id)", "emp_rates(emp_id)", "employees(company_id)", "audit_log(ts)", "audit_log(usr)"):
         q(f"CREATE INDEX IF NOT EXISTS ix_{ix.replace('(', '_').replace(')', '')} ON {ix}", fetch=False)
     for nm_, col_ in (("ux_emp_idno", "id_no"), ("ux_emp_passport", "passport_no")):   # one person = one Iqama / passport
         try:
@@ -814,6 +844,16 @@ def dup_report():
                 rows.append({"Field": label, "Value": g[fld].iloc[0], "Persons": len(g),
                              "Employees": " | ".join(f"{r.code} {r.name}" for r in g.itertuples())})
     return pd.DataFrame(rows)
+
+
+def nocard_warn():
+    """After calc_payroll: workers who worked at a 'needs rate card' company without a rate card (their own rates were used)."""
+    if not _NOCARD:
+        return
+    u = list(dict.fromkeys(_NOCARD))
+    st.warning(f"⚠ {len(u)} worker(s) worked at a company that needs a rate card but have none - their own usual rates were used (marked 'Rate?' in the Remarks column). "
+               "Add the rate cards in Transfer → 💳 Rate cards, then open this sheet again.\n\n" +
+               ", ".join(f"{c_} {n_} ({co_})" for c_, n_, co_ in u[:40]) + (f" … and {len(u) - 40} more" if len(u) > 40 else ""))
 
 
 def show_dups():
@@ -2083,6 +2123,9 @@ def _id(v):
     return None if _isna(v) else int(v)
 
 
+_NOCARD = []          # (code, name, company) of workers who worked at a 'needs rate card' company without a card (filled by calc_payroll)
+
+
 def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, merge=True):
     """Monthly staff (per month, or per pay period when cyc):
       working days = days - Fridays - special holidays (for that company / kofil / section)
@@ -2099,8 +2142,17 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
     e = apply_f(emp_df(None), (), lt, pt, (), (), qs)   # deactivated staff stay in old periods
     att = q("SELECT emp_id, day, status, hours, ot_hours, company_id, dept_id, sponsor_id FROM attendance WHERE day BETWEEN ? AND ?", (d1, d2))
     adj = q("SELECT emp_id, kind, amount FROM adjustments WHERE day BETWEEN ? AND ?", (d1, d2))
-    hva = q("SELECT company_id, dept_id, amount FROM heavy_allow")
-    heavy = {(None if _isna(c_) else int(c_), None if _isna(d_) else int(d_)): float(a_) for c_, d_, a_ in zip(hva.company_id, hva.dept_id, hva.amount)}
+    hva = q("SELECT company_id, dept_id, amount, mode FROM heavy_allow")
+    heavy = {(None if _isna(c_) else int(c_), None if _isna(d_) else int(d_)): (m_ if isinstance(m_, str) else "Amount", 0.0 if _isna(a_) else float(a_))
+             for c_, d_, a_, m_ in zip(hva.company_id, hva.dept_id, hva.amount, hva["mode"])}
+    cfl = q("SELECT id, ot_paid, food_paid, bonus_paid, need_card FROM companies")            # per company: OT / Food / Bonus paid?, needs a rate card?
+    co_cfg = {int(i): tuple(v_ if isinstance(v_, str) else d_ for v_, d_ in ((a_, "Yes"), (b_, "Yes"), (c_, "Yes"), (d2_, "No")))
+              for i, a_, b_, c_, d2_ in zip(cfl.id, cfl.ot_paid, cfl.food_paid, cfl.bonus_paid, cfl.need_card)}
+    rc = q("SELECT emp_id, company_id, basic, food, ot_rate, special, bonus FROM emp_rates")  # rate card: this worker's own rates at one company
+    n_ = lambda v_: None if _isna(v_) else float(v_)
+    cards = {(int(a_), int(b_)): (n_(c_), n_(d_), n_(e_), n_(f_), g_ if g_ in ("Yes", "No") else None)
+             for a_, b_, c_, d_, e_, f_, g_ in zip(rc.emp_id, rc.company_id, rc.basic, rc.food, rc.ot_rate, rc.special, rc.bonus)}
+    _NOCARD.clear()
     bkp = q("SELECT emp_id, SUM(amount) AS a FROM bank_pay WHERE period_from BETWEEN ? AND ? GROUP BY emp_id", (d1, d2))   # this month's Bank part ('Both' workers)
     bank_m = {int(i): float(a_) for i, a_ in zip(bkp.emp_id, bkp.a)}
     hol = [(h.from_day, h.to_day, _id(h.company_id), _id(h.dept_id), _id(h.sponsor_id), h.rate)
@@ -2157,10 +2209,11 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
         nwf = lambda x: x[7] or x[8] is not None   # weekend or special holiday
         nonwork = lambda d: is_wk(d.isoformat()) or hrate(d.isoformat(), *place.get(d.isoformat(), cur)) is not None
 
-        def rt(ds):   # monthly basic in force on that day
-            if ds not in rtm:
-                rtm[ds] = r.rate + inc_a * rate_steps(r.join_date, date.fromisoformat(ds), inc_y, inc_rep, inc_since)
-            return rtm[ds]
+        def rt(ds, base):   # monthly basic in force on that day (the basic of the place + the service increment counted from the joining date)
+            k_ = (ds, base)
+            if k_ not in rtm:
+                rtm[k_] = base + inc_a * rate_steps(r.join_date, date.fromisoformat(ds), inc_y, inc_rep, inc_since)
+            return rtm[k_]
 
         bm = {}
 
@@ -2195,6 +2248,16 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
         first, otr_show, erows = True, 0.0, []
         for (cid, sid, kid) in sorted(groups, key=lambda k: tuple((v is None, v or 0) for v in k)):
             g = groups[(cid, sid, kid)]
+            card = cards.get((int(r.id), cid)) if cid is not None else None
+            c_ot, c_fd, c_bn, c_nd = co_cfg.get(cid, ("Yes", "Yes", "Yes", "No")) if cid is not None else ("Yes", "Yes", "Yes", "No")
+            if card is None and c_nd == "Yes":
+                _NOCARD.append((r.code, r.name, nm(cn, cid)))                  # worked here but has no rate card: his own rates are used
+            base_r = card[0] if card and card[0] is not None else r.rate        # basic of this place
+            fd_r = card[1] if card and card[1] is not None else (0.0 if c_fd == "No" else r.food_allow)
+            otx_ = card[2] if card and card[2] is not None and card[2] > 0 else None
+            ot_on = otx_ is not None or c_ot != "No"                            # OT paid here? (company No, unless his card has an OT rate)
+            ot_base = otx_ if otx_ is not None else r.ot_rate
+            sp_r = card[3] if card and card[3] is not None else r.special_allow
             pres = [x for x in g if x[1] == "Present"]
             nor, wkd, hold = [x for x in pres if not nwf(x)], [x for x in pres if x[7] and x[8] is None], [x for x in pres if x[8] is not None]
             ot_h, reg_h = sum(x[3] for x in nor), sum(x[2] for x in nor)
@@ -2209,8 +2272,8 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                 for mth in sorted({x[9] for x in g}):
                     gm = [x for x in g if x[9] == mth]
                     lo, hi, nd, wdm = bounds(mth)
-                    rate_m = rt(mlast[mth])
-                    otr = otr_show = r.ot_rate if r.ot_rate > 0 else rate_m / wdm / std * otm
+                    rate_m = rt(mlast[mth], base_r)
+                    otr = otr_show = ot_base if ot_base > 0 else rate_m / wdm / std * otm
                     p_ = [x for x in gm if x[1] == "Present" and not nwf(x)]
                     l_ = [x for x in gm if x[1] == "Leave" and not nwf(x)]
                     w_ = [x for x in gm if x[1] == "Present" and x[7] and x[8] is None]
@@ -2223,14 +2286,14 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                         gap_used.add(mth)
                     days_ab += ab
                     days_nw += nwk
-                    basic += (sum(rt(x[0]) for x in p_) + sum(rt(x[0]) for x in l_)) / wdm
+                    basic += (sum(rt(x[0], base_r) for x in p_) + sum(rt(x[0], base_r) for x in l_)) / wdm
                     basic += rate_m * ab * (1 / wdm - 1 / nd)   # an absent day's basic is cut at basic / days-of-month, not / working days
-                    food += r.food_allow / wdm * (paid + nwk)
-                    food += r.food_allow * ab * (1 / wdm - 1 / nd)   # absent day: food cut = food / days-of-month
+                    food += fd_r / wdm * (paid + nwk)
+                    food += fd_r * ab * (1 / wdm - 1 / nd)   # absent day: food cut = food / days-of-month
                     if pall.get(mth):
-                        spa += r.special_allow * paid / pall[mth]    # fixed amount, shared by days worked at each place
+                        spa += sp_r * paid / pall[mth]    # fixed amount, shared by days worked at each place
                     elif mth not in spa_used:
-                        spa += r.special_allow
+                        spa += sp_r
                         spa_used.add(mth)
                     oth += r.other_allow / wdm * (paid + nwk)
                     abs_ded += rate_m / nd * ab
@@ -2238,17 +2301,22 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                         exd = sum(1 for x in p_ if x[2] + x[3] > ex_thr)
                         ex_days += exd
                         ex_pay += rate_m / (ex_thr * nd) * exd
-                    if not (ex_mode == "Instead of OT" and ex_thr > 0):
+                    if ot_on and not (ex_mode == "Instead of OT" and ex_thr > 0):
                         ot_pay += sum(x[3] for x in p_) * otr
-                    wk_pay += sum(x[2] + x[3] for x in w_) * otr
-                    hol_pay += sum((x[2] + x[3]) * (x[8] if x[8] > 0 else otr) for x in h_)
+                    if ot_on:                                      # OT = No: no OT, and no pay for work on Friday / special holiday either
+                        wk_pay += sum(x[2] + x[3] for x in w_) * otr
+                        hol_pay += sum((x[2] + x[3]) * (x[8] if x[8] > 0 else otr) for x in h_)
                     if mth in full and r.labour_type == "Company":   # Outside labour gets NO bonus at all
-                        sb_ = heavy.get((cid, sid))                  # Section bonus (e.g. 100 for heavy work) replaces the usual bonus
-                        bonus += (sb_ if sb_ else rate_m / nd) * len(p_) / wdm
+                        hv_m, hv_a = heavy.get((cid, sid), (None, 0.0))   # Section bonus (e.g. 100 for heavy work) replaces the usual bonus
+                        bn_ = card[4] if card else None                  # worker's own Yes / No (rate card) beats the section, the section beats the company
+                        has_a = hv_m == "Amount" and hv_a > 0
+                        pay_ = False if bn_ == "No" else True if bn_ == "Yes" else False if hv_m == "No bonus" else True if has_a else c_bn != "No"
+                        if pay_:
+                            bonus += (hv_a if has_a else rate_m / nd) * len(p_) / wdm
             else:
-                oe = otr_show = r.ot_rate if r.ot_rate > 0 else r.rate
-                basic, ot_pay, wk_pay = reg_h * r.rate, ot_h * oe, wk_h * oe
-                hol_pay = sum((x[2] + x[3]) * (x[8] if x[8] > 0 else oe) for x in hold)
+                oe = otr_show = ot_base if ot_base > 0 else base_r
+                basic, ot_pay, wk_pay = reg_h * base_r, (ot_h * oe if ot_on else 0.0), (wk_h * oe if ot_on else 0.0)
+                hol_pay = sum((x[2] + x[3]) * (x[8] if x[8] > 0 else oe) for x in hold) if ot_on else 0.0
             add = sum(a_ for k_, a_ in ad if k_ not in ("Advance", "Deduction")) if first else 0
             adv = sum(a_ for k_, a_ in ad if k_ == "Advance") if first else 0
             ded = sum(a_ for k_, a_ in ad if k_ == "Deduction") if first else 0
@@ -2261,13 +2329,13 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
             erows.append({"Code": r.code, "Name": r.name, "Join Date": r.join_date, "Iqama ID": r.id_no or "",
                           "Passport No": r.passport_no or "", "Company": nm(cn, cid), "Section": nm(sn, sid),
                           "Sponsor": nm(kn, kid), "Labour": r.labour_type, "Pay": r.pay_type, "Mode": r.pay_mode,
-                          "Monthly Basic Rate": rt(d2) if monthly else 0, "Hr Rate": 0 if monthly else r.rate,
+                          "Monthly Basic Rate": rt(d2, base_r) if monthly else 0, "Hr Rate": 0 if monthly else base_r,
                           "OT Rate": otr_show, "Days": len(pres), "Leave": sum(1 for x in g if x[1] == "Leave"),
                           "Absent": days_ab, "No Work": days_nw, "Normal Hrs": reg_h, "OT Hrs": ot_h, "Wknd Hrs": wk_h,
                           "Hol Hrs": hol_h, "Total Hrs": tot_h, "Basic": basic, "Food": food, "Special Allow": spa,
                           "Other Allow": oth, "OT Pay": ot_pay, "Wknd OT": wk_pay, "Hol Pay": hol_pay, "Ex Days": ex_days,
                           "Ex.hrs Pay": ex_pay, "Allowances": add, "Bonus": bonus, "Advance": adv, "Absent Ded": abs_ded,
-                          "Deduction": ded, "Net": net, "Bank": bank_, "Cash": net - bank_, "Invoice": tot_h * r.bill_rate, "W.Place": ""})
+                          "Deduction": ded, "Net": net, "Bank": bank_, "Cash": net - bank_, "Invoice": tot_h * r.bill_rate, "W.Place": "Rate?" if (card is None and c_nd == "Yes") else ""})
         if merge and len(erows) > 1:   # transferred inside the period: one line, shown at the LAST workplace
             lastr = max(R, key=lambda x: x[0])
             m0 = dict(erows[0])
@@ -2278,11 +2346,11 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                 ba_ = bank_m.get(int(r.id), 0.0 if _isna(r.bank_amount) else float(r.bank_amount))
                 m0["Bank"] = min(max(ba_, 0.0), max(m0["Net"], 0.0))
                 m0["Cash"] = m0["Net"] - m0["Bank"]
-            m0["W.Place"] = f"W.Place {len(erows)}"     # worked at 2 / 3 places: one salary line, remark says how many
+            m0["W.Place"] = f"W.Place {len(erows)}" + (" Rate?" if any(x["W.Place"] for x in erows) else "")     # worked at 2 / 3 places: one salary line, remark says how many
             erows = [m0]
         elif len(erows) > 1:           # transferred: one salary line per workplace, numbered in the Remarks column
             for i_, er_ in enumerate(erows, 1):
-                er_["W.Place"] = f"W.Place {i_}"
+                er_["W.Place"] = f"W.Place {i_}" + (" Rate?" if er_["W.Place"] else "")
         rows.extend(erows)
     df = pd.DataFrame(rows, columns=PCOLS).round(2)
     for col, v in (("Section", sec), ("Company", co), ("Sponsor", spn)):
@@ -2686,7 +2754,7 @@ elif page == "Transfer":
         st.success(st.session_state.pop("flash_trf"))
     cm, ds, sp = q("SELECT * FROM companies"), q("SELECT * FROM departments"), q("SELECT * FROM sponsors")
     idof = lambda t, n: None if n.startswith("—") else int(t[t.name == n].id.iloc[0])
-    t1, t2, t3 = st.tabs(["➕ New transfer", "📜 Transfer history", "📄 Employee document"])
+    t1, t2, t3, t4 = st.tabs(["➕ New transfer", "📜 Transfer history", "📄 Employee document", "💳 Rate cards"])
     with t1:
         f = filters("trn")
         allr = emp_df()
@@ -2701,6 +2769,19 @@ elif page == "Transfer":
         nsp = c[3].selectbox("New Sponsor / Kofil", ["— no change"] + sp.name.tolist(), key=f"trf_k{tv}")
         note = st.text_input("Note (reason / letter no.)", key=f"trf_n{tv}")
         upd = st.checkbox("Also move attendance already saved from the effective date onward", True, key=f"trf_u{tv}")
+        rc_ed = None
+        if sel and nco != "— no change":
+            with st.expander(f"💳 Rate card at {nco} (optional) - his OWN Basic / Food / OT Rate / Special Allow / Bonus there; blank = his usual value", expanded=True):
+                codes = [s_.split(" - ")[0] for s_ in sel]
+                ex_ = q("""SELECT e.code AS Code, r.basic AS Basic, r.food AS Food, r.ot_rate AS "OT Rate", r.special AS "Special Allow", COALESCE(r.bonus,'') AS Bonus
+                           FROM emp_rates r JOIN employees e ON e.id=r.emp_id WHERE r.company_id=?""", (idof(cm, nco),))
+                base = pd.DataFrame({"Code": codes, "Name": [allr[allr.code == c_]["name"].iloc[0] for c_ in codes]})
+                base = base.merge(ex_, how="left", on="Code")
+                for c_ in ("Basic", "Food", "OT Rate", "Special Allow"):
+                    base[c_] = pd.to_numeric(base[c_], errors="coerce")
+                base["Bonus"] = base["Bonus"].fillna("")
+                rc_ed = st.data_editor(base, hide_index=True, disabled=["Code", "Name"], column_config=_CARD_CFG, use_container_width=True,
+                                       key=f"trf_rc{tv}_{abs(hash(tuple(codes)))}_{nco}")
         if st.button("🔁 Transfer selected employees", key=f"trf_go{tv}"):
             co_, se_, sp_ = idof(cm, nco), idof(ds, nse), idof(sp, nsp)
             if not sel:
@@ -2710,6 +2791,9 @@ elif page == "Transfer":
             else:
                 for s_ in sel:
                     do_transfer(allr[allr.code == s_.split(" - ")[0]].iloc[0], co_, se_, sp_, day, note, upd)
+                if rc_ed is not None and co_ is not None:
+                    for _, rw in rc_ed.iterrows():
+                        card_save(int(allr[allr.code == rw["Code"]].id.iloc[0]), co_, rw["Basic"], rw["Food"], rw["OT Rate"], rw["Special Allow"], rw["Bonus"])
                 st.session_state["trfv"], st.session_state["flash_trf"] = tv + 1, f"Transferred {len(sel)} employee(s)"
                 st.rerun()
     with t2:
@@ -2744,6 +2828,86 @@ elif page == "Transfer":
                                    on_click=_act, args=("Employee document PDF", f"{r.code} {r['name']}", "employees"))
             except ImportError:
                 st.caption("pip install reportlab")
+
+    with t4:
+        st.caption("A rate card is a worker's OWN rates at one company (Basic, Food, OT Rate, Special Allow, Bonus Yes / No). Blank = his usual value / the company rule. "
+                   "When he is transferred, the rates of the company he works at that day are used - going back to an old company uses that company's card again. "
+                   "Bonus: Yes / No beats the section and company rule; blank follows them. The yearly increment counts from the JOINING date and is added to the basic of the place.")
+        rv = st.session_state.get("rcv", 0)
+        if st.session_state.get("flash_rc"):
+            st.success(st.session_state.pop("flash_rc"))
+        if not len(cm):
+            st.info("Add a company in Setup first.")
+        else:
+            rco = st.selectbox("Company", cm.name.tolist(), key="rc_co")
+            cid_ = int(cm[cm.name == rco].id.iloc[0])
+            cur = q("""SELECT e.code AS Code, e.name AS Name, r.basic AS Basic, r.food AS Food, r.ot_rate AS "OT Rate", r.special AS "Special Allow",
+                              COALESCE(r.bonus,'') AS Bonus FROM emp_rates r JOIN employees e ON e.id=r.emp_id WHERE r.company_id=? ORDER BY e.code""", (cid_,))
+            for c_ in ("Basic", "Food", "OT Rate", "Special Allow"):
+                cur[c_] = pd.to_numeric(cur[c_], errors="coerce")
+            st.markdown(f"**Cards at {rco}: {len(cur)}**  (add a row at the bottom: type the worker's Code)")
+            ed = st.data_editor(cur, num_rows="dynamic", hide_index=True, disabled=["Name"], column_config=_CARD_CFG, use_container_width=True,
+                                key=f"rc_ed{cid_}_{rv}")
+            if st.button("💾 Save rate cards", key=f"rc_sv{rv}"):
+                allr, done, bad, keep = emp_df(), 0, [], set()
+                for _, rw in ed.iterrows():
+                    code = "" if pd.isna(rw["Code"]) else str(rw["Code"]).strip()
+                    if not code:
+                        continue
+                    er = allr[allr.code == code]
+                    if er.empty:
+                        bad.append(code)
+                        continue
+                    keep.add(code)
+                    card_save(int(er.id.iloc[0]), cid_, rw["Basic"], rw["Food"], rw["OT Rate"], rw["Special Allow"], rw["Bonus"])
+                    done += 1
+                for code in set(cur.Code) - keep:
+                    er = allr[allr.code == code]
+                    if len(er):
+                        q("DELETE FROM emp_rates WHERE emp_id=? AND company_id=?", (int(er.id.iloc[0]), cid_), fetch=False)
+                if bad:
+                    st.error("Unknown Code (not saved): " + ", ".join(bad))
+                else:
+                    st.session_state["rcv"], st.session_state["flash_rc"] = rv + 1, f"Saved {done} rate card(s) at {rco}"
+                    st.rerun()
+            st.markdown("**Excel**: Code, Company, Basic, Food, OT Rate, Special Allow, Bonus (Yes / No). Empty cell = usual value.")
+            allc = q("""SELECT e.code AS Code, c.name AS Company, r.basic AS Basic, r.food AS Food, r.ot_rate AS "OT Rate", r.special AS "Special Allow",
+                               COALESCE(r.bonus,'') AS Bonus FROM emp_rates r JOIN employees e ON e.id=r.emp_id JOIN companies c ON c.id=r.company_id
+                        ORDER BY c.name, e.code""")
+            if allc.empty:
+                allc = pd.DataFrame({"Code": ["E001"], "Company": [rco], "Basic": [1200.0], "Food": [0.0], "OT Rate": [None], "Special Allow": [None], "Bonus": ["No"]})
+            xb = io.BytesIO()
+            allc.to_excel(xb, index=False)
+            u1, u2 = st.columns(2)
+            u1.download_button("⬇ Excel (all rate cards / sample)", xb.getvalue(), "rate_cards.xlsx",
+                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="rc_dl")
+            up = u2.file_uploader("Upload rate cards (.xlsx)", type=["xlsx"], key=f"rc_up{rv}")
+            if up is not None and u2.button("⬆ Import rate cards", key=f"rc_imp{rv}"):
+                try:
+                    x = pd.read_excel(up)
+                    x.columns = [str(c_).strip().lower() for c_ in x.columns]
+                    need = {"code", "company"}
+                    if not need <= set(x.columns):
+                        st.error("The sheet needs the columns Code and Company.")
+                    else:
+                        allr, cmap, done, bad = emp_df(), {n_.lower(): i_ for i_, n_ in zip(cm.id, cm.name)}, 0, []
+                        g_ = lambda rw, k: rw.get(k) if k in x.columns else None
+                        for _, rw in x.iterrows():
+                            code, cn_ = str(rw["code"]).strip(), str(rw["company"]).strip().lower()
+                            er = allr[allr.code == code]
+                            if er.empty or cn_ not in cmap:
+                                bad.append(f"{code} / {rw['company']}")
+                                continue
+                            card_save(int(er.id.iloc[0]), int(cmap[cn_]), g_(rw, "basic"), g_(rw, "food"), g_(rw, "ot rate"), g_(rw, "special allow"),
+                                      "" if pd.isna(g_(rw, "bonus")) else str(g_(rw, "bonus")).strip().capitalize())
+                            done += 1
+                        if bad:
+                            st.error("Not found (skipped): " + ", ".join(bad[:30]))
+                        st.session_state["rcv"], st.session_state["flash_rc"] = rv + 1, f"Imported {done} rate card(s)"
+                        if not bad:
+                            st.rerun()
+                except Exception as ex:
+                    st.error(f"Could not read the file: {ex}")
 
 # ---------------- Commission
 elif page == "Commission":
@@ -2819,10 +2983,17 @@ elif page == "Setup":
                             ["Start date month  (Nov 21 - Dec 20 = November)", "Closing date month  (Nov 21 - Dec 20 = December)"], index=0)
         exm = st.selectbox("Extra-hour pay (a day over N hours pays 1 hour of basic)", ["Off", "Instead of OT", "Plus OT"])
         exh = st.number_input("... N = hours per day", 1.0, 24.0, 10.0)
+        k1, k2 = st.columns(2)
+        otp = k1.selectbox("OT paid here?", ["Yes", "No"], help="No = no OT money at this company, except workers whose rate card has an OT rate")
+        fdp = k2.selectbox("Food paid here?", ["Yes", "No"], help="No = no food at this company, except workers whose rate card has a Food amount")
+        k3, k4 = st.columns(2)
+        bnp = k3.selectbox("Bonus paid here?", ["Yes", "No"], help="No = no bonus at this company (a section rule or a worker's rate card can still give one)")
+        ncd = k4.selectbox("Needs rate card?", ["No", "Yes"], help="Yes = workers here have their own Basic / rates: Payroll warns when a worker has no rate card for this company")
         if st.button("Add company") and n:
-            q("INSERT INTO companies(name,vat,cycle_day,cycle_month,exh_mode,exh_hours) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-              (n, v, int(cdy), "Closing" if cmo_.startswith("Closing") else "Start", exm, float(exh)), fetch=False); st.rerun()
-        tbl(q("SELECT name, vat, cycle_day, cycle_month, exh_mode, exh_hours FROM companies"), False)
+            q("INSERT INTO companies(name,vat,cycle_day,cycle_month,exh_mode,exh_hours,ot_paid,food_paid,bonus_paid,need_card) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+              (n, v, int(cdy), "Closing" if cmo_.startswith("Closing") else "Start", exm, float(exh), otp, fdp, bnp, ncd), fetch=False); st.rerun()
+        tbl(q("SELECT name, vat, cycle_day, cycle_month, exh_mode, exh_hours, COALESCE(ot_paid,'Yes') AS ot_paid, COALESCE(food_paid,'Yes') AS food_paid, "
+              "COALESCE(bonus_paid,'Yes') AS bonus_paid, COALESCE(need_card,'No') AS need_card FROM companies"), False)
     with c2:
         st.subheader("Sections")
         n = st.text_input("New section")
@@ -2843,16 +3014,20 @@ elif page == "Setup":
                "company + section (Outside labour gets no bonus at all). Paid in full when the worker has NO absent day. With any absent day the bonus is not paid, and Basic is cut + "
                "the Absent Ded penalty is charged as before (Basic / days of the month x absent days).")
     hc_, hs_ = q("SELECT id, name FROM companies ORDER BY name"), q("SELECT id, name FROM departments ORDER BY name")
-    x1, x2, x3, x4 = st.columns([2, 2, 1.5, 1])
+    st.caption("Mode 'No bonus' = this section gets NO bonus at all (a worker's own rate-card Yes still pays the usual bonus). "
+               "Bonus order: worker's rate card (Yes / No) > this section rule > company 'Bonus paid here?'.")
+    x1, x2, x3, x3b, x4 = st.columns([2, 2, 1.5, 1.6, 1])
     hco = x1.selectbox("Company", hc_.name.tolist(), key="hv_co") if len(hc_) else None
     hse = x2.selectbox("Section", hs_.name.tolist(), key="hv_se") if len(hs_) else None
-    ham = x3.number_input("Bonus per month", 0.0, step=10.0, key="hv_am")
+    hmo = x3b.selectbox("Mode", ["Fixed amount", "No bonus"], key="hv_mo")
+    ham = x3.number_input("Bonus per month", 0.0, step=10.0, key="hv_am", disabled=hmo == "No bonus")
     x4.write("")
     if x4.button("Save bonus", key="hv_go") and hco and hse:
-        q("INSERT INTO heavy_allow(company_id, dept_id, amount) VALUES(?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET amount=excluded.amount",
-          (int(hc_[hc_.name == hco].id.iloc[0]), int(hs_[hs_.name == hse].id.iloc[0]), float(ham)), fetch=False)
+        q("INSERT INTO heavy_allow(company_id, dept_id, amount, mode) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET amount=excluded.amount, mode=excluded.mode",
+          (int(hc_[hc_.name == hco].id.iloc[0]), int(hs_[hs_.name == hse].id.iloc[0]), 0.0 if hmo == "No bonus" else float(ham),
+           "No bonus" if hmo == "No bonus" else "Amount"), fetch=False)
         st.rerun()
-    tbl(q("""SELECT c.name AS company, d.name AS section, h.amount AS bonus_per_month FROM heavy_allow h
+    tbl(q("""SELECT c.name AS company, d.name AS section, COALESCE(h.mode,'Amount') AS mode, h.amount AS bonus_per_month FROM heavy_allow h
              LEFT JOIN companies c ON c.id=h.company_id LEFT JOIN departments d ON d.id=h.dept_id ORDER BY c.name, d.name"""), False)
 
     st.divider()
@@ -3169,6 +3344,7 @@ elif page == "Payroll":
     shown = False
     for gi, (a, b, cs) in enumerate(st.session_state["_grp_pay"]):
         raw_all = calc_payroll(a, b, f[2], f[3], f[4], f[5], cs, f[7], st.session_state["_cyc_pay"])
+        nocard_warn()
         raw = pm_filter(raw_all, "pay").reset_index(drop=True)
         _bank_editor(raw_all, a, gi)
         if raw.empty:
@@ -3349,6 +3525,7 @@ elif page == "Reports":
             df = sign(pd.DataFrame(out))
         else:
             p = pm_filter(calc_payroll(*f, cyc=cyc_), "rep").reset_index(drop=True)
+            nocard_warn()
             if kind == "Attendance summary":
                 df = sign(p[["Code", "Name", "Iqama ID", "Passport No", "Company", "Section", "Sponsor", "Labour", "Pay", "Days",
                              "Leave", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]])
@@ -3770,7 +3947,7 @@ if (_CAN_E or _CAN_D) and page in ("Commission", "Settings", "Employees", "Trans
                     "sponsor": ("sponsor_id", "sponsors")},
                selects={"labour_type": ["Company", "Outside"], "pay_type": ["Monthly", "Hourly"],
                         "pay_mode": ["Bank", "Cash", "Both"], "active": [1, 0]},
-               cascade=[("attendance", "emp_id"), ("leaves", "emp_id"), ("adjustments", "emp_id"), ("costs", "emp_id"), ("transfers", "emp_id")],
+               cascade=[("attendance", "emp_id"), ("leaves", "emp_id"), ("adjustments", "emp_id"), ("costs", "emp_id"), ("transfers", "emp_id"), ("emp_rates", "emp_id")],
                key="emp", flt="xemp",
                check_upd=lambda r, o: next(iter(emp_conflicts(
                    r["code"] if r["code"] != o["code"] else "", r["id_no"] if r["id_no"] != o["id_no"] else "",
@@ -3779,9 +3956,11 @@ if (_CAN_E or _CAN_D) and page in ("Commission", "Settings", "Employees", "Trans
     elif page == "Setup":
         t1, t2, t3, t4, t5 = st.tabs(["Companies", "Sections", "Sponsors / Kofil", "Section bonus", "Extra-hour rules"])
         with t1:
-            manage("companies", "SELECT id, name, vat, cycle_day, COALESCE(cycle_month,'Start') AS cycle_month, exh_mode, exh_hours FROM companies ORDER BY name",
-                   edit=["name", "vat", "cycle_day", "cycle_month", "exh_mode", "exh_hours"],
-                   selects={"exh_mode": ["Off", "Instead of OT", "Plus OT"], "cycle_month": ["Start", "Closing"]},
+            manage("companies", "SELECT id, name, vat, cycle_day, COALESCE(cycle_month,'Start') AS cycle_month, exh_mode, exh_hours, COALESCE(ot_paid,'Yes') AS ot_paid, "
+                   "COALESCE(food_paid,'Yes') AS food_paid, COALESCE(bonus_paid,'Yes') AS bonus_paid, COALESCE(need_card,'No') AS need_card FROM companies ORDER BY name",
+                   edit=["name", "vat", "cycle_day", "cycle_month", "exh_mode", "exh_hours", "ot_paid", "food_paid", "bonus_paid", "need_card"],
+                   selects={"exh_mode": ["Off", "Instead of OT", "Plus OT"], "cycle_month": ["Start", "Closing"], "ot_paid": ["Yes", "No"],
+                            "food_paid": ["Yes", "No"], "bonus_paid": ["Yes", "No"], "need_card": ["No", "Yes"]},
                    used_in=[("employees", "company_id"), ("attendance", "company_id"), ("costs", "company_id"), ("transfers", "from_company"), ("transfers", "to_company")], key="mco")
         with t2:
             manage("departments", "SELECT id, name FROM departments ORDER BY name", edit=["name"],
@@ -3791,9 +3970,9 @@ if (_CAN_E or _CAN_D) and page in ("Commission", "Settings", "Employees", "Trans
                    used_in=[("employees", "sponsor_id"), ("attendance", "sponsor_id"), ("transfers", "from_sponsor"), ("transfers", "to_sponsor")], key="msp")
 
         with t4:
-            manage("heavy_allow", """SELECT h.id, c.name AS company, d.name AS section, h.amount FROM heavy_allow h
+            manage("heavy_allow", """SELECT h.id, c.name AS company, d.name AS section, COALESCE(h.mode,'Amount') AS mode, h.amount FROM heavy_allow h
                    LEFT JOIN companies c ON c.id=h.company_id LEFT JOIN departments d ON d.id=h.dept_id ORDER BY c.name, d.name""",
-                   edit=["amount"], fks={"company": ("company_id", "companies"), "section": ("dept_id", "departments")}, key="mhv")
+                   edit=["mode", "amount"], selects={"mode": ["Amount", "No bonus"]}, fks={"company": ("company_id", "companies"), "section": ("dept_id", "departments")}, key="mhv")
         with t5:
             manage("exh_rules", """SELECT x.id, c.name AS company, d.name AS section, x.mode, x.hours FROM exh_rules x
                    LEFT JOIN companies c ON c.id=x.company_id LEFT JOIN departments d ON d.id=x.dept_id ORDER BY c.name, d.name""",
