@@ -3558,9 +3558,9 @@ elif page == "Payroll":
                     _act("Payroll finalized", f"{ym_} | {f_co} / {f_se} | {len(new_)} workers | Net {new_.Net.sum():,.2f}", "payroll")
                     st.session_state["fz_flash"] = f"Finalized {len(new_)} worker(s) of {f_co} / {f_se}" + (f" ({len(cur_) - len(new_)} were already frozen)" if len(cur_) > len(new_) else "")
                     st.rerun()
-                if role == "Admin" and len(un_):
+                if len(un_):
                     st.markdown("---")
-                    st.markdown("**🔄 Update frozen figures from the current data (Admin)**")
+                    st.markdown("**🔄 Update frozen figures from the current data**")
                     st.caption("Nothing is deleted and nothing changes by itself. Press 'Show differences' to see which frozen workers would change, tick the ones you really want to update "
                                "and apply. The old figures of an updated worker are kept (Payroll history below).")
                     if st.button("🔍 Show differences", key="fz_diff"):
