@@ -2187,6 +2187,10 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
     cards = {(int(a_), int(b_)): (n_(c_), n_(d_), n_(e_), n_(f_), g_ if g_ in ("Yes", "No") else None)
              for a_, b_, c_, d_, e_, f_, g_ in zip(rc.emp_id, rc.company_id, rc.basic, rc.food, rc.ot_rate, rc.special, rc.bonus)}
     _NOCARD.clear()
+    trf = q("SELECT emp_id, day, from_company, from_dept, from_sponsor FROM transfers ORDER BY day")   # place history: a day before a transfer belongs to the OLD place
+    tr_by = {}
+    for t_ in trf.itertuples(index=False):
+        tr_by.setdefault(int(t_.emp_id), []).append((str(t_.day), _id(t_.from_company), _id(t_.from_dept), _id(t_.from_sponsor)))
     bkp = q("SELECT emp_id, SUM(amount) AS a FROM bank_pay WHERE period_from BETWEEN ? AND ? GROUP BY emp_id", (d1, d2))   # this month's Bank part ('Both' workers)
     bank_m = {int(i): float(a_) for i, a_ in zip(bkp.emp_id, bkp.a)}
     hol = [(h.from_day, h.to_day, _id(h.company_id), _id(h.dept_id), _id(h.sponsor_id), h.rate)
@@ -2240,9 +2244,10 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
         cur = (_id(r.company_id), _id(r.dept_id), _id(r.sponsor_id))
         R, place, rtm = [], {}, {}
         for t in rws:   # (day, status, hours, ot, cid, sid, kid, weekend?, holiday rate or None, month key)
-            cid = _id(t.company_id) if _id(t.company_id) is not None else cur[0]
-            sid = _id(t.dept_id) if _id(t.dept_id) is not None else cur[1]
-            kid = _id(t.sponsor_id) if _id(t.sponsor_id) is not None else cur[2]
+            old_ = next(((a_, b_, c_) for d_, a_, b_, c_ in tr_by.get(int(r.id), []) if t.day < d_), cur)   # no place saved on the row: the place he had on that day
+            cid = _id(t.company_id) if _id(t.company_id) is not None else old_[0]
+            sid = _id(t.dept_id) if _id(t.dept_id) is not None else old_[1]
+            kid = _id(t.sponsor_id) if _id(t.sponsor_id) is not None else old_[2]
             if wmap:   # every day is paid in the pay period of the company where it was worked
                 w_ = wmap.get(cid, wmap.get(None))
                 if w_ is None or not (w_[0] <= t.day <= w_[1]):
@@ -2293,7 +2298,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                 if not wmap and lo >= D1 and hi <= D2 and sum(1 for x in nk if x[1] == "Present") >= wd0:
                     full.add(mth)
             if wmap:   # moved between companies: bonus if every working day is Present and the days together cover his own company's period
-                w_ = wmap.get(cur[0], wmap.get(None))
+                w_ = wmap.get(max(R, key=lambda x: x[0])[4], wmap.get(None))   # the LAST workplace's pay period
                 nk_ = [x for x in R if not nwf(x)]
                 if w_ and nk_ and all(x[1] == "Present" for x in nk_) and not any(gap.values()) and \
                         (date.fromisoformat(max(x[0] for x in R)) - date.fromisoformat(min(x[0] for x in R))).days + 1 >= (date.fromisoformat(w_[1]) - date.fromisoformat(w_[0])).days + 1:
