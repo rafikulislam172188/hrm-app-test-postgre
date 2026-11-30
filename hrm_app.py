@@ -463,19 +463,8 @@ def eff_rate(rate, join, d):
 
 
 def ot_rate_of(rate, pay_type, ot_rate, ref, join=None):
-    """OT rate/hour: the employee's own OT rate, else hourly rate (Hourly) or daily rate/std hrs x multiplier (Monthly)."""
-    if ot_rate and ot_rate < 0:
-        return 0.0                                                     # -1 = this employee gets no OT
-    if ot_rate and ot_rate > 0:
-        return round(ot_rate, 2)
-    if pay_type != "Monthly":
-        return round(rate, 2)
-    d = date.fromisoformat(ref)
-    if join:
-        rate = eff_rate(rate, join, d)
-    n = calendar.monthrange(d.year, d.month)[1]
-    wd_m = n - sum(date(d.year, d.month, k).weekday() == int(S("weekend")) for k in range(1, n + 1))
-    return round(rate / wd_m / float(S("std_hours")) * float(S("ot_mult")), 2)
+    """OT rate/hour = the employee's own OT rate. 0 (or blank) = he gets no OT."""
+    return round(ot_rate, 2) if ot_rate and ot_rate > 0 else 0.0
 
 
 def hol_rate(hol, day, cid, sid, kid):
@@ -2257,7 +2246,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
             base_r = card[0] if card and card[0] is not None else r.rate        # basic of this place
             fd_r = card[1] if card and card[1] is not None else (0.0 if c_fd == "No" else r.food_allow)
             otx_ = card[2] if card and card[2] is not None and card[2] > 0 else None
-            ot_on = otx_ is not None or (c_ot != "No" and not (r.ot_rate is not None and r.ot_rate < 0))                            # OT paid here? (company No, unless his card has an OT rate)
+            ot_on = otx_ is not None or (c_ot != "No" and bool(r.ot_rate) and r.ot_rate > 0)                            # OT paid here? (company No, unless his card has an OT rate)
             ot_base = otx_ if otx_ is not None else r.ot_rate
             sp_r = card[3] if card and card[3] is not None else r.special_allow
             pres = [x for x in g if x[1] == "Present"]
@@ -2708,7 +2697,7 @@ elif page == "Employees":
         spa = c[1].number_input("Special allowance / month" + sfx, 0.0, key=f"e19{v}", disabled=hr_)
         oth = c[2].number_input("Other allowance / month" + sfx, 0.0, key=f"e20{v}", disabled=hr_)
         own_ot = c[3].toggle("OT rate (off = no OT)", False, key=f"e14t{v}")
-        otr = c[3].number_input("OT rate / hour", 0.0, key=f"e14{v}") if own_ot else -1.0
+        otr = c[3].number_input("OT rate / hour", 0.0, key=f"e14{v}") if own_ot else 0.0
         st.markdown("**💳 Rate cards (optional)** - his OWN rates at a company (e.g. a different Basic there). Add a row per company; blank = his usual value / the company rule. "
                     "You can also add or change cards later in Transfer → 💳 Rate cards.")
         rc_new = st.data_editor(
@@ -3772,7 +3761,7 @@ CAN_DELETE = ("Admin",)         # roles that can delete (change here if you want
 
 
 def manage(table, sql, params=(), edit=(), fks=None, selects=None, hide=(), used_in=(), cascade=(), key="m",
-           after_upd=None, before_del=None, guard=None, flt=None, cols=None, post=None, check_upd=None):
+           after_upd=None, before_del=None, guard=None, flt=None, cols=None, post=None, check_upd=None, otcol=None):
     """Inline Edit + Delete grid for any table. `sql` must return `id` plus the columns to show."""
     can_e, can_d = _CAN_E, _CAN_D
     if not (can_e or can_d):
@@ -3817,6 +3806,8 @@ def manage(table, sql, params=(), edit=(), fks=None, selects=None, hide=(), used
         return
     lk = {c: q(f"SELECT id,name FROM {t}") for c, (_, t) in fks.items()}
     view = df.copy()
+    if otcol and otcol in view.columns:      # OT rate shown as words: Auto (0) / No OT (-1) / the number
+        view[otcol] = view[otcol].map(lambda v: "No OT" if pd.isna(v) or float(v) <= 0 else f"{float(v):g}")
     for c in fks:
         view[c] = view[c].fillna("")
     view.insert(0, "S/L", range(1, len(view) + 1))
@@ -3865,6 +3856,17 @@ def manage(table, sql, params=(), edit=(), fks=None, selects=None, hide=(), used
                     sets[fks[c][0]] = int(m.iloc[0]) if len(m) else None
                 else:
                     val = None if pd.isna(a) else (a.item() if hasattr(a, "item") else a)
+                    if c == otcol:
+                        t_ = str(val or "").strip().lower()
+                        if t_ in ("", "auto", "0", "no ot", "no", "-1", "none"):
+                            val = 0.0
+                        else:
+                            try:
+                                val = float(t_)
+                            except ValueError:
+                                st.error(f"Row {int(r['id'])}: OT rate must be a number or 'No OT'")
+                                return
+                            val = max(val, 0.0)
                     if c in dcols and val not in (None, ""):
                         iso = to_iso(val)
                         if iso is None:
@@ -3964,7 +3966,7 @@ if (_CAN_E or _CAN_D) and page in ("Commission", "Settings", "Employees", "Trans
                selects={"labour_type": ["Company", "Outside"], "pay_type": ["Monthly", "Hourly"],
                         "pay_mode": ["Bank", "Cash", "Both"], "active": [1, 0]},
                cascade=[("attendance", "emp_id"), ("leaves", "emp_id"), ("adjustments", "emp_id"), ("costs", "emp_id"), ("transfers", "emp_id"), ("emp_rates", "emp_id")],
-               key="emp", flt="xemp",
+               key="emp", flt="xemp", otcol="ot_rate",
                check_upd=lambda r, o: next(iter(emp_conflicts(
                    r["code"] if r["code"] != o["code"] else "", r["id_no"] if r["id_no"] != o["id_no"] else "",
                    r["passport_no"] if r["passport_no"] != o["passport_no"] else "", skip_id=int(r["id"]))), None))
