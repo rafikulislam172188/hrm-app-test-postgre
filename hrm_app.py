@@ -952,12 +952,19 @@ def pay_filters(key):
     if custom:
         d1, d2 = dbox(c[3], "From", td.replace(day=1), key + "a"), dbox(c[4], "To", td, key + "b")
         groups = [(str(d1), str(d2), co)]
+        multi = None
     else:
         groups = pay_groups(yr, MONTHS.index(mo) + 1, co)
         fm = lambda x: date.fromisoformat(x).strftime("%d %b %Y")
+        multi = groups if (key in ("pay", "rep") and not co and len(groups) > 1) else None   # All companies: ONE sheet, every worker by his own company's period
         st.info(f"For the month of **{mo.upper()}-{yr}**   |   Period:  " +
                 "   ||   ".join(f"**{', '.join(v)}**: {fm(a)} to {fm(b)}" for a, b, v in groups))
     qs = search_box("🔎 Search name / code / Iqama / passport", key + "h")
+    if custom:
+        multi = None
+    elif multi:
+        groups = [(min(g[0] for g in groups), max(g[1] for g in groups), [])]
+    st.session_state["_multi_" + key] = multi
     st.session_state["_grp_" + key], st.session_state["_cyc_" + key] = groups, not custom
     st.session_state["_monlab"] = "" if custom else f"For the month of {mo}-{yr}"
     return min(g[0] for g in groups), max(g[1] for g in groups), sec, lt, pt, spn, co, qs
@@ -968,7 +975,23 @@ def _pm_txt(key):
     return "" if m == "All" else f"  |  {m}"
 
 
-def _bank_editor(p, a, gi):
+def calc_multi(key, d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False):
+    """calc_payroll; with 'All companies' and different pay cycles the rows of every cycle are put in ONE table."""
+    mg = st.session_state.get("_multi_" + key)
+    if cyc and mg and not co:
+        parts, nc = [], []
+        for x, y, c in mg:
+            p = calc_payroll(x, y, sec, lt, pt, spn, c, qs, cyc)
+            nc += list(_NOCARD)
+            if len(p):
+                parts.append(p)
+        _NOCARD[:] = nc
+        if parts:
+            return pd.concat(parts, ignore_index=True)
+    return calc_payroll(d1, d2, sec, lt, pt, spn, co, qs, cyc)
+
+
+def _bank_editor(p, a, gi, mg=None):
     """Workers paid by 'Both': enter how much goes to the Bank THIS month (the rest is Cash). Saved per pay period."""
     b = p[p["Mode"] == "Both"] if len(p) else p
     if b.empty:
@@ -982,10 +1005,12 @@ def _bank_editor(p, a, gi):
         out = st.data_editor(ed, hide_index=True, use_container_width=True, disabled=["Code", "Name", "Net"], key=f"bk_{gi}_{a}",
                              column_config={"Bank amount": st.column_config.NumberColumn(min_value=0.0, format="%.2f")})
         if st.button("💾 Save bank amounts", key=f"bks_{gi}_{a}"):
+            ps_ = {n_: x_ for x_, y_, cs_ in (mg or []) for n_ in cs_}            # All-companies sheet: each worker's own company period
+            cm_ = dict(zip(b.Code, b.Company))
             for c_, v_ in zip(out.Code, out["Bank amount"]):
                 if c_ in idm and v_ == v_ and v_ is not None:
                     q("INSERT INTO bank_pay(emp_id, period_from, amount) VALUES(?,?,?) ON CONFLICT(emp_id, period_from) DO UPDATE SET amount=excluded.amount",
-                      (int(idm[c_]), str(a), float(v_)), fetch=False)
+                      (int(idm[c_]), str(ps_.get(cm_.get(c_) or "-", a)), float(v_)), fetch=False)
             st.success("Saved")
             st.rerun()
 
@@ -3348,15 +3373,15 @@ elif page == "Payroll":
     f = pay_filters("pay")
     shown = False
     for gi, (a, b, cs) in enumerate(st.session_state["_grp_pay"]):
-        raw_all = calc_payroll(a, b, f[2], f[3], f[4], f[5], cs, f[7], st.session_state["_cyc_pay"])
+        raw_all = calc_multi("pay", a, b, f[2], f[3], f[4], f[5], cs, f[7], st.session_state["_cyc_pay"])
         nocard_warn()
         raw = pm_filter(raw_all, "pay").reset_index(drop=True)
-        _bank_editor(raw_all, a, gi)
+        _bank_editor(raw_all, a, gi, st.session_state.get("_multi_pay"))
         if raw.empty:
             continue
         shown = True
         df = view_pay(raw)
-        st.subheader(f"Period {a} to {b}  -  {', '.join(cs) if cs else 'All companies'}" + _pm_txt("pay"))
+        st.subheader((f"Period {a} to {b}  -  All companies (each by its own pay cycle)" if st.session_state.get("_multi_pay") else f"Period {a} to {b}  -  {', '.join(cs) if cs else 'All companies'}") + _pm_txt("pay"))
         _act("Payroll sheet created", f"{a} to {b} | {', '.join(cs) if cs else 'All companies'} | {len(raw)} lines | Net total {raw.Net.sum():,.2f} | filters: {hdr_of(a, b, f[2], f[3], f[4], f[5], cs)}",
              "payroll", once=("pay", a, b, tuple(cs), str(f[2:6]), f[7]))
         tbl(df)
@@ -3529,7 +3554,7 @@ elif page == "Reports":
                             "Years": y, "Monthly wage": w, "EOSB due": a_})
             df = sign(pd.DataFrame(out))
         else:
-            p = pm_filter(calc_payroll(*f, cyc=cyc_), "rep").reset_index(drop=True)
+            p = pm_filter(calc_multi("rep", *f, cyc=cyc_), "rep").reset_index(drop=True)
             nocard_warn()
             if kind == "Attendance summary":
                 df = sign(p[["Code", "Name", "Iqama ID", "Passport No", "Company", "Section", "Sponsor", "Labour", "Pay", "Days",
