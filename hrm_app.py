@@ -983,6 +983,7 @@ def pay_filters(key):
     elif multi:
         groups = [(min(g[0] for g in groups), max(g[1] for g in groups), [])]
     st.session_state["_multi_" + key] = multi
+    st.session_state["_win_" + key] = None if custom else pay_groups(yr, MONTHS.index(mo) + 1, [])   # the pay period of EVERY company (each day is paid by the company where it was worked)
     st.session_state["_grp_" + key], st.session_state["_cyc_" + key] = groups, not custom
     st.session_state["_monlab"] = "" if custom else f"For the month of {mo}-{yr}"
     return min(g[0] for g in groups), max(g[1] for g in groups), sec, lt, pt, spn, co, qs
@@ -994,17 +995,17 @@ def _pm_txt(key):
 
 
 def calc_multi(key, d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False):
-    """calc_payroll; with 'All companies' and different pay cycles ONE table: every day is paid in the pay period of the
-    company where it was worked (a worker who moved between companies gets one row with both parts)."""
-    mg = st.session_state.get("_multi_" + key)
-    if cyc and mg and not co:
+    """calc_payroll where every day is paid in the pay period of the company where it was worked, and the worker is
+    shown under his CURRENT company: a worker who moved gets one row = earlier place + current place."""
+    win = st.session_state.get("_win_" + key)
+    if cyc and win:
         cm = q("SELECT id, name FROM companies")
         nid = dict(zip(cm.name, cm.id))
         wmap = {}
-        for x, y, c in mg:
+        for x, y, c in win:
             for n in c:
                 wmap[None if n == "-" else int(nid[n])] = (x, y)
-        return calc_payroll(d1, d2, sec, lt, pt, spn, co, qs, cyc, True, wmap)
+        return calc_payroll(min(w[0] for w in win), max(w[1] for w in win), sec, lt, pt, spn, co, qs, cyc, True, wmap)
     return calc_payroll(d1, d2, sec, lt, pt, spn, co, qs, cyc)
 
 
@@ -2289,8 +2290,14 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                 nk = [x for x in mr if not nwf(x)]
                 gap[mth] = max(span - sum(1 for x in nk if x[1] in ("Present", "Leave", "Absent", "Off")), 0)
                 pall[mth] = sum(1 for x in nk if x[1] in ("Present", "Leave"))
-                if lo >= D1 and hi <= D2 and sum(1 for x in nk if x[1] == "Present") >= wd0:
+                if not wmap and lo >= D1 and hi <= D2 and sum(1 for x in nk if x[1] == "Present") >= wd0:
                     full.add(mth)
+            if wmap:   # moved between companies: bonus if every working day is Present and the days together cover his own company's period
+                w_ = wmap.get(cur[0], wmap.get(None))
+                nk_ = [x for x in R if not nwf(x)]
+                if w_ and nk_ and all(x[1] == "Present" for x in nk_) and not any(gap.values()) and \
+                        (date.fromisoformat(max(x[0] for x in R)) - date.fromisoformat(min(x[0] for x in R))).days + 1 >= (date.fromisoformat(w_[1]) - date.fromisoformat(w_[0])).days + 1:
+                    full = {x[9] for x in R}
         groups = {}
         for x in R:
             groups.setdefault((x[4], x[5], x[6]), []).append(x)
@@ -2385,7 +2392,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                         has_a = hv_m == "Amount" and hv_a > 0
                         pay_ = False if bn_ == "No" else True if bn_ == "Yes" else False if hv_m == "No bonus" else True if has_a else c_bn != "No"
                         if pay_:
-                            bonus += (hv_a if has_a else rate_m / nd) * len(p_) / wdm
+                            bonus += (hv_a if has_a else rate_m / nd) * ((len(paid_d) / nd) if wmap else (len(p_) / wdm))
             else:
                 oe = otr_show = ot_base if ot_base > 0 else base_r
                 basic, ot_pay, wk_pay = reg_h * base_r, (ot_h * oe if ot_on else 0.0), (wk_h * oe if ot_on else 0.0)
