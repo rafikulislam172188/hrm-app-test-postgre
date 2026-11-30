@@ -2278,6 +2278,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
         ad = adj_by.get(int(r.id), [])
         monthly = r.pay_type == "Monthly"
         full, gap, gap_used, pall, spa_used, mlast = set(), {}, set(), {}, set(), {}
+        rest_used = set()
         if monthly:
             for mth in sorted({x[9] for x in R}):
                 lo, hi, nd, wd0 = bounds(mth)
@@ -2334,16 +2335,40 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                         gap_used.add(mth)
                     days_ab += ab
                     days_nw += nwk
-                    basic += (sum(rt(x[0], base_r) for x in p_) + sum(rt(x[0], base_r) for x in l_)) / wdm
-                    basic += rate_m * ab * (1 / wdm - 1 / nd)   # an absent day's basic is cut at basic / days-of-month, not / working days
-                    food += fd_r / wdm * (paid + nwk)
-                    food += fd_r * ab * (1 / wdm - 1 / nd)   # absent day: food cut = food / days-of-month
+                    # calendar rule: basic / food = amount / days of the pay period x the calendar days he was at this place
+                    # (worked days, leave, Fridays / holidays inside his stay); absent and no-work days are not paid
+                    mdays = {x[0] for x in R if x[9] == mth}
+                    rows_ = {x[0]: x for x in gm}
+                    d0, d9 = date.fromisoformat(min(rows_)), date.fromisoformat(max(rows_))
+                    try:
+                        jd_ = date.fromisoformat(str(r.join_date)[:10])
+                    except ValueError:
+                        jd_ = None
+                    while d0 > lo and nonwork(d0 - timedelta(1)) and (d0 - timedelta(1)).isoformat() not in mdays and (jd_ is None or jd_ <= d0 - timedelta(1)):
+                        d0 -= timedelta(1)                    # rest days just before his first working day of the period
+                    if d9 < hi and all(nonwork(d9 + timedelta(k)) and (d9 + timedelta(k)).isoformat() not in mdays for k in range(1, (hi - d9).days + 1)):
+                        d9 = hi                                # only rest days left until the period ends
+                    paid_d, nw_d = [], 0
+                    for k in range((d9 - d0).days + 1):
+                        dd = d0 + timedelta(k)
+                        ds = dd.isoformat()
+                        x = rows_.get(ds)
+                        if x is not None:
+                            if nwf(x) or x[1] in ("Present", "Leave"):
+                                paid_d.append(ds)
+                            elif x[1] == "Off":
+                                nw_d += 1
+                        elif ds not in mdays and nonwork(dd) and (mth, ds) not in rest_used:
+                            paid_d.append(ds)
+                            rest_used.add((mth, ds))
+                    basic += sum(rt(ds, base_r) for ds in paid_d) / nd
+                    food += fd_r / nd * (len(paid_d) + nw_d)
                     if pall.get(mth):
                         spa += sp_r * paid / pall[mth]    # fixed amount, shared by days worked at each place
                     elif mth not in spa_used:
                         spa += sp_r
                         spa_used.add(mth)
-                    oth += r.other_allow / wdm * (paid + nwk)
+                    oth += r.other_allow / nd * (len(paid_d) + nw_d)
                     abs_ded += rate_m / nd * ab
                     if ex_mode != "Off" and ex_thr > 0:
                         exd = sum(1 for x in p_ if x[2] + x[3] > ex_thr)
