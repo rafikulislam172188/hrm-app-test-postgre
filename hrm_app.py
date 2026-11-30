@@ -81,6 +81,24 @@ st.markdown("""<style>
 [role="option"]:hover,li[role="option"]:hover{background:#ff7ab8 !important;color:#fff !important}
 [data-testid="stSidebar"] label:hover{background:rgba(255,46,147,.40) !important;border-radius:8px}
 [data-testid="stTabs"] button:hover,[data-testid="stExpander"] summary:hover{color:#ff2e93 !important}
+/* hover everywhere: pink highlight AND the text stays readable (text inside nested p/span/div is forced too) */
+.stButton>button:hover,[data-testid="stDownloadButton"] button:hover,[data-testid="stFormSubmitButton"] button:hover,[data-testid="stPopover"] button:hover,
+button[data-testid^="stBaseButton"]:hover{background:#ff2e93 !important;border-color:#ff2e93 !important;color:#fff !important}
+.stButton>button:hover *,[data-testid="stDownloadButton"] button:hover *,[data-testid="stFormSubmitButton"] button:hover *,[data-testid="stPopover"] button:hover *,
+button[data-testid^="stBaseButton"]:hover *{color:#fff !important;fill:#fff !important}
+[role="option"]:hover,li[role="option"]:hover,[data-baseweb="menu"] li:hover{background:#ff2e93 !important;color:#fff !important}
+[role="option"]:hover *,[data-baseweb="menu"] li:hover *{color:#fff !important;font-weight:700}
+[data-testid="stSidebar"] label:hover{background:rgba(255,46,147,.65) !important;border-radius:8px}
+[data-testid="stSidebar"] label:hover *,[data-testid="stSidebar"] summary:hover *,[data-testid="stSidebar"] .stButton button:hover *{color:#fff !important}
+[data-testid="stSidebar"] summary:hover,[data-testid="stSidebar"] .stButton button:hover{background:rgba(255,46,147,.65) !important}
+[data-testid="stTabs"] button:hover{background:#ffe3f1 !important}
+[data-testid="stTabs"] button:hover *,[data-testid="stExpander"] summary:hover *{color:#ff2e93 !important;font-weight:700}
+[data-testid="stExpander"] summary:hover{background:#ffe3f1 !important;border-radius:8px}
+[data-testid="stMain"] [data-testid="stCheckbox"] label:hover,[data-testid="stMain"] [data-testid="stRadio"] label:hover,[data-testid="stMain"] [data-testid="stToggle"] label:hover{background:#ffe3f1;border-radius:8px}
+[data-baseweb="select"]>div:hover,[data-baseweb="input"]:hover,[data-baseweb="base-input"]:hover,[data-baseweb="textarea"]:hover{border-color:#ff2e93 !important}
+.pt tr:not(.t):hover td,.kf tbody tr:hover td{background:#ffe3f1 !important}
+a:hover{color:#ff2e93 !important}
+.st-key-logout button:hover{background:linear-gradient(135deg,#f43f5e,#be123c) !important;border-color:transparent !important}
 </style>""", unsafe_allow_html=True)
 _COL = {"co": "#1f3a5f", "sec": "#e67e22", "spn": "#7d3c98", "lab": "#117a8b", "pay": "#2ea05a", "st": "#b7950b", "dt": "#64748b", "pm": "#c0392b"}
 # each coloured frame is preceded by an invisible marker (<span class="cb cb-co">); CSS colours the frame that follows it
@@ -976,18 +994,17 @@ def _pm_txt(key):
 
 
 def calc_multi(key, d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False):
-    """calc_payroll; with 'All companies' and different pay cycles the rows of every cycle are put in ONE table."""
+    """calc_payroll; with 'All companies' and different pay cycles ONE table: every day is paid in the pay period of the
+    company where it was worked (a worker who moved between companies gets one row with both parts)."""
     mg = st.session_state.get("_multi_" + key)
     if cyc and mg and not co:
-        parts, nc = [], []
+        cm = q("SELECT id, name FROM companies")
+        nid = dict(zip(cm.name, cm.id))
+        wmap = {}
         for x, y, c in mg:
-            p = calc_payroll(x, y, sec, lt, pt, spn, c, qs, cyc)
-            nc += list(_NOCARD)
-            if len(p):
-                parts.append(p)
-        _NOCARD[:] = nc
-        if parts:
-            return pd.concat(parts, ignore_index=True)
+            for n in c:
+                wmap[None if n == "-" else int(nid[n])] = (x, y)
+        return calc_payroll(d1, d2, sec, lt, pt, spn, co, qs, cyc, True, wmap)
     return calc_payroll(d1, d2, sec, lt, pt, spn, co, qs, cyc)
 
 
@@ -2142,7 +2159,7 @@ def _id(v):
 _NOCARD = []          # (code, name, company) of workers who worked at a 'needs rate card' company without a card (filled by calc_payroll)
 
 
-def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, merge=True):
+def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, merge=True, wmap=None):
     """Monthly staff (per month, or per pay period when cyc):
       working days = days - Fridays - special holidays (for that company / kofil / section)
       Basic = sum of (basic in force that day / working days) over present + leave working days. The basic in force grows
@@ -2157,7 +2174,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
     Plain Python loops (no per-employee pandas work): thousands of employees take seconds."""
     e = apply_f(emp_df(None), (), lt, pt, (), (), qs)   # deactivated staff stay in old periods
     att = q("SELECT emp_id, day, status, hours, ot_hours, company_id, dept_id, sponsor_id FROM attendance WHERE day BETWEEN ? AND ?", (d1, d2))
-    adj = q("SELECT emp_id, kind, amount FROM adjustments WHERE day BETWEEN ? AND ?", (d1, d2))
+    adj = q("SELECT emp_id, kind, amount, day FROM adjustments WHERE day BETWEEN ? AND ?", (d1, d2))
     hva = q("SELECT company_id, dept_id, amount, mode FROM heavy_allow")
     heavy = {(None if _isna(c_) else int(c_), None if _isna(d_) else int(d_)): (m_ if isinstance(m_, str) else "Amount", 0.0 if _isna(a_) else float(a_))
              for c_, d_, a_, m_ in zip(hva.company_id, hva.dept_id, hva.amount, hva["mode"])}
@@ -2189,7 +2206,13 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
     by_emp, adj_by = {}, {}
     for t in att.itertuples(index=False):
         by_emp.setdefault(int(t.emp_id), []).append(t)
+    home = dict(zip(e.id, e.company_id)) if wmap else {}
+    wend = {w_[0]: w_[1] for w_ in wmap.values()} if wmap else {}
     for t in adj.itertuples(index=False):
+        if wmap:   # All-companies sheet: an adjustment belongs to the pay period of the worker's own (current) company
+            w_ = wmap.get(_id(home.get(int(t.emp_id))), wmap.get(None))
+            if w_ is None or not (w_[0] <= t.day <= w_[1]):
+                continue
         adj_by.setdefault(int(t.emp_id), []).append((t.kind, 0.0 if _isna(t.amount) else float(t.amount)))
     hm, wkc = {}, {}
 
@@ -2219,9 +2242,15 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
             cid = _id(t.company_id) if _id(t.company_id) is not None else cur[0]
             sid = _id(t.dept_id) if _id(t.dept_id) is not None else cur[1]
             kid = _id(t.sponsor_id) if _id(t.sponsor_id) is not None else cur[2]
+            if wmap:   # every day is paid in the pay period of the company where it was worked
+                w_ = wmap.get(cid, wmap.get(None))
+                if w_ is None or not (w_[0] <= t.day <= w_[1]):
+                    continue
             place[t.day] = (cid, sid, kid)
             R.append((t.day, t.status, 0.0 if _isna(t.hours) else float(t.hours), 0.0 if _isna(t.ot_hours) else float(t.ot_hours),
-                      cid, sid, kid, is_wk(t.day), hrate(t.day, cid, sid, kid), "P" if cyc else t.day[:7]))
+                      cid, sid, kid, is_wk(t.day), hrate(t.day, cid, sid, kid), ("P" + w_[0] if wmap else "P") if cyc else t.day[:7]))
+        if not R:
+            continue
         nwf = lambda x: x[7] or x[8] is not None   # weekend or special holiday
         nonwork = lambda d: is_wk(d.isoformat()) or hrate(d.isoformat(), *place.get(d.isoformat(), cur)) is not None
 
@@ -2235,7 +2264,10 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
 
         def bounds(mth):   # first day, last day, days, working days of the month (or of the whole pay period)
             if mth not in bm:
-                if cyc:
+                if cyc and wmap and len(mth) > 1:
+                    lo = date.fromisoformat(mth[1:])
+                    nd = (date.fromisoformat(wend[mth[1:]]) - lo).days + 1
+                elif cyc:
                     lo, nd = D1, (D2 - D1).days + 1
                 else:
                     y_, m_ = int(mth[:4]), int(mth[5:])
