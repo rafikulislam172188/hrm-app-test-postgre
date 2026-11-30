@@ -730,7 +730,7 @@ def _selcol():
         return st.column_config.SelectboxColumn(options=["", "P", "A", "L", "O"])
 
 
-SCHEMA_VERSION = "2026-11-30b"   # change this whenever tables/settings change
+SCHEMA_VERSION = "2026-11-30d"   # change this whenever tables/settings change
 DEFAULTS = {"company": "My Company", "currency": "SAR", "timezone": "Asia/Riyadh",
                 "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B"}
 
@@ -760,6 +760,18 @@ def init():
     q("CREATE TABLE IF NOT EXISTS emp_rates(id INTEGER PRIMARY KEY, emp_id INT, company_id INT, basic REAL, food REAL, ot_rate REAL, special REAL, bonus TEXT, "
       "UNIQUE(emp_id, company_id))", fetch=False)
     q("CREATE TABLE IF NOT EXISTS payroll_final(ym TEXT PRIMARY KEY, data TEXT, by_user TEXT, at_time TEXT, n_rows INT)", fetch=False)
+    q("CREATE TABLE IF NOT EXISTS payroll_final_hist(id INTEGER PRIMARY KEY, ym TEXT, code TEXT, data TEXT, by_user TEXT, at_time TEXT, replaced_by TEXT, replaced_at TEXT)", fetch=False)
+    q("CREATE TABLE IF NOT EXISTS payroll_final2(ym TEXT, code TEXT, company TEXT, section TEXT, data TEXT, by_user TEXT, at_time TEXT, PRIMARY KEY(ym, code))", fetch=False)
+    try:    # an earlier version froze the whole month in one piece: move it into the per-worker table
+        for r_ in q("SELECT ym, data, by_user, at_time FROM payroll_final").itertuples(index=False):
+            j_ = json.loads(r_.data)
+            for v_ in j_["data"]:
+                d_ = dict(zip(j_["columns"], v_))
+                q("INSERT INTO payroll_final2(ym,code,company,section,data,by_user,at_time) VALUES(?,?,?,?,?,?,?) ON CONFLICT(ym, code) DO NOTHING",
+                  (r_.ym, str(d_.get("Code")), str(d_.get("Company") or ""), str(d_.get("Section") or ""), json.dumps(d_, default=str), r_.by_user, r_.at_time), fetch=False)
+            q("DELETE FROM payroll_final WHERE ym=?", (r_.ym,), fetch=False)
+    except Exception:
+        pass
     q("CREATE TABLE IF NOT EXISTS emp_rate_hist(id INTEGER PRIMARY KEY, emp_id INT, company_id INT, from_day TEXT, until_day TEXT, basic REAL, food REAL, ot_rate REAL, "
       "special REAL, bonus TEXT)", fetch=False)
     q("CREATE TABLE IF NOT EXISTS heavy_allow(id INTEGER PRIMARY KEY, company_id INT, dept_id INT, amount REAL DEFAULT 0, UNIQUE(company_id, dept_id))", fetch=False)
@@ -773,7 +785,7 @@ def init():
         from_sponsor INT, to_company INT, to_dept INT, to_sponsor INT, note TEXT)""", fetch=False)
     for t_, c_ in [("employees", "id_expiry TEXT"), ("employees", "company_id INT"), ("employees", "food_allow REAL DEFAULT 0"),
                    ("employees", "ot_rate REAL DEFAULT 0"), ("emp_rates", "from_day TEXT"), ("employees", "bill_rate REAL DEFAULT 0"),
-                   ("employees", "pay_mode TEXT DEFAULT 'Bank'"), ("attendance", "company_id INT"), ("attendance", "dept_id INT"), ("attendance", "ot_hours REAL"), ("employees", "passport_no TEXT"), ("attendance", "sponsor_id INT"), ("companies", "cycle_day INT DEFAULT 1"), ("employees", "special_allow REAL DEFAULT 0"), ("employees", "other_allow REAL DEFAULT 0"), ("companies", "exh_mode TEXT DEFAULT 'Off'"), ("companies", "exh_hours REAL DEFAULT 10"), ("sponsors", "approved_by TEXT"), ("users", "perms TEXT"), ("users", "lock_ok INT DEFAULT 0"), ("companies", "cycle_month TEXT DEFAULT 'Start'"), ("employees", "bank_amount REAL DEFAULT 0"), ("companies", "ot_paid TEXT DEFAULT 'Yes'"), ("companies", "food_paid TEXT DEFAULT 'Yes'"), ("companies", "bonus_paid TEXT DEFAULT 'Yes'"), ("companies", "need_card TEXT DEFAULT 'No'"), ("heavy_allow", "mode TEXT DEFAULT 'Amount'")]:
+                   ("employees", "pay_mode TEXT DEFAULT 'Bank'"), ("attendance", "company_id INT"), ("attendance", "dept_id INT"), ("attendance", "ot_hours REAL"), ("employees", "passport_no TEXT"), ("attendance", "sponsor_id INT"), ("companies", "cycle_day INT DEFAULT 1"), ("employees", "special_allow REAL DEFAULT 0"), ("employees", "other_allow REAL DEFAULT 0"), ("companies", "exh_mode TEXT DEFAULT 'Off'"), ("companies", "exh_hours REAL DEFAULT 10"), ("sponsors", "approved_by TEXT"), ("users", "perms TEXT"), ("users", "lock_ok INT DEFAULT 0"), ("users", "fin_ok INT DEFAULT 0"), ("companies", "cycle_month TEXT DEFAULT 'Start'"), ("employees", "bank_amount REAL DEFAULT 0"), ("companies", "ot_paid TEXT DEFAULT 'Yes'"), ("companies", "food_paid TEXT DEFAULT 'Yes'"), ("companies", "bonus_paid TEXT DEFAULT 'Yes'"), ("companies", "need_card TEXT DEFAULT 'No'"), ("heavy_allow", "mode TEXT DEFAULT 'Amount'")]:
         try:
             q(f"ALTER TABLE {t_} ADD COLUMN {c_}", fetch=False)
         except Exception:
@@ -1014,21 +1026,12 @@ def _pm_txt(key):
     return "" if m == "All" else f"  |  {m}"
 
 
-def snap_info(ym):
-    """(by, at, rows) of the finalized payroll of that month, or None."""
-    if not ym:
-        return None
-    d = q("SELECT by_user, at_time, n_rows FROM payroll_final WHERE ym=?", (ym,))
-    return None if d.empty else (d["by_user"][0], d["at_time"][0], int(d["n_rows"][0]))
-
-
-def snap_get(ym, sec=(), lt=(), pt=(), spn=(), co=(), qs=""):
-    """The frozen payroll rows of a finalized month, filtered like the live calculation."""
-    d = q("SELECT data FROM payroll_final WHERE ym=?", (ym,))
+def snap_all(ym, sec=(), lt=(), pt=(), spn=(), co=(), qs=""):
+    """The frozen (finalized) payroll rows of that month, filtered like the live calculation. None = nothing is frozen."""
+    d = q("SELECT data FROM payroll_final2 WHERE ym=?", (ym,))
     if d.empty:
         return None
-    j = json.loads(d.data[0])
-    df = pd.DataFrame(j["data"], columns=j["columns"])
+    df = pd.DataFrame([json.loads(x) for x in d["data"]])
     for col, v in (("Section", sec), ("Labour", lt), ("Pay", pt), ("Sponsor", spn), ("Company", co)):
         if v and col in df:
             df = df[df[col].isin(v)]
@@ -1040,15 +1043,19 @@ def snap_get(ym, sec=(), lt=(), pt=(), spn=(), co=(), qs=""):
     return df.reset_index(drop=True)
 
 
-def calc_multi(key, d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False):
+def snap_units(ym):
+    """Finalized groups of a month: Company, Section, workers, who, when."""
+    return q("SELECT company AS Company, section AS Section, COUNT(*) AS Workers, MAX(by_user) AS \"Finalized by\", MAX(at_time) AS \"At\" "
+             "FROM payroll_final2 WHERE ym=? GROUP BY company, section ORDER BY company, section", (ym,))
+
+
+def calc_multi(key, d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, live=False):
     """calc_payroll where every day is paid in the pay period of the company where it was worked, and the worker is
-    shown under his CURRENT company: a worker who moved gets one row = earlier place + current place."""
+    shown under his CURRENT company. Workers already finalized (frozen) for that month come from the saved rows and never change."""
     ym = st.session_state.get("_ym_" + key)
-    if cyc and ym:
-        fz = snap_get(ym, sec, lt, pt, spn, co, qs)      # a finalized month never changes any more
-        if fz is not None:
-            _NOCARD.clear()
-            return fz
+    fz = None if (live or not (cyc and ym)) else snap_all(ym, sec, lt, pt, spn, co, qs)
+    if fz is not None:
+        codes = set(q("SELECT code FROM payroll_final2 WHERE ym=?", (ym,))["code"])
     win = st.session_state.get("_win_" + key)
     if cyc and win:
         cm = q("SELECT id, name FROM companies")
@@ -1057,8 +1064,13 @@ def calc_multi(key, d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=Fals
         for x, y, c in win:
             for n in c:
                 wmap[None if n == "-" else int(nid[n])] = (x, y)
-        return calc_payroll(min(w[0] for w in win), max(w[1] for w in win), sec, lt, pt, spn, co, qs, cyc, True, wmap)
-    return calc_payroll(d1, d2, sec, lt, pt, spn, co, qs, cyc)
+        out = calc_payroll(min(w[0] for w in win), max(w[1] for w in win), sec, lt, pt, spn, co, qs, cyc, True, wmap)
+    else:
+        out = calc_payroll(d1, d2, sec, lt, pt, spn, co, qs, cyc)
+    if fz is not None and len(fz):
+        parts = [p for p in (out[~out.Code.isin(codes)], fz) if len(p)]
+        out = pd.concat(parts, ignore_index=True).sort_values("Code", kind="stable").reset_index(drop=True)
+    return out
 
 
 def _bank_editor(p, a, gi, mg=None):
@@ -2611,7 +2623,8 @@ def parse_perms(v):
     return out
 
 
-_pm = q("SELECT perms, lock_ok FROM users WHERE username=?", (st.session_state.user,))
+_pm = q("SELECT perms, lock_ok, fin_ok FROM users WHERE username=?", (st.session_state.user,))
+st.session_state["_finok"] = bool(len(_pm) and _pm.fin_ok[0] == 1)       # may finalize (freeze) payroll (Settings > User access)
 st.session_state["_lockok"] = bool(len(_pm) and _pm.lock_ok[0] == 1)       # may set / remove the lock date (Settings > User access)
 _perm = parse_perms(_pm.perms[0]) if len(_pm) else {}
 _restricted = st.session_state.user != "admin" and bool(_perm)     # the main 'admin' can never be locked out
@@ -3516,36 +3529,92 @@ elif page == "Payroll":
     show_dups()
     f = pay_filters("pay")
     ym_ = st.session_state.get("_ym_pay")
-    fin_ = snap_info(ym_)
-    if ym_ and fin_:
-        st.success(f"🔒 {ym_} payroll is FINALIZED by {fin_[0]} on {fin_[1]} ({fin_[2]} workers). The figures are frozen: later transfers, rate changes or attendance edits do NOT change this month.")
-        if role == "Admin":
-            with st.expander("🔓 Unlock this month (Admin) - the sheet is calculated again from the current data"):
-                if st.checkbox("Yes, unlock " + ym_, key="fz_un_ck") and st.button("🔓 Unlock", key="fz_un"):
-                    q("DELETE FROM payroll_final WHERE ym=?", (ym_,), fetch=False)
-                    _act("Payroll unlocked", ym_, "payroll")
+    can_fin_ = role == "Admin" or st.session_state.get("_finok")
+    if ym_:
+        un_ = snap_units(ym_)
+        if len(un_):
+            st.success(f"🔒 {ym_}: {int(un_.Workers.sum())} worker(s) are FINALIZED (frozen). Later transfers, rate changes or attendance edits do NOT change them.")
+            tbl(un_, False)
+        if can_fin_:
+            with st.expander("🔒 Finalize / 🔓 Unlock - company and section wise (after you have paid)"):
+                st.caption("Choose the Company (and Section). Every worker of it is saved exactly as on screen now, for that company's own pay period of the month. "
+                           "Afterwards nothing can change those workers' sheet for this month. Other companies / sections stay open.")
+                fcm = q("SELECT name FROM companies ORDER BY name").name.tolist()
+                fds = q("SELECT name FROM departments ORDER BY name").name.tolist()
+                fc1, fc2 = st.columns(2)
+                f_co = fc1.selectbox("Company", fcm, key="fz_co")
+                f_se = fc2.selectbox("Section", ["All sections"] + fds, key="fz_se")
+                f_ok = st.checkbox(f"I have checked the salary sheet - finalize {f_co} / {f_se} for {ym_}", key="fz_ck")
+                if f_ok and st.button("🔒 Finalize now", key="fz_go"):
+                    win_ = st.session_state.get("_win_pay") or []
+                    cur_ = calc_multi("pay", min(w[0] for w in win_), max(w[1] for w in win_), [] if f_se == "All sections" else [f_se], (), (), (), [f_co], "", True)
+                    done_ = set(q("SELECT code FROM payroll_final2 WHERE ym=?", (ym_,))["code"])
+                    new_ = cur_[~cur_.Code.isin(done_)]
+                    stamp_ = str(datetime.now())[:16]
+                    for rw_ in new_.astype(object).where(new_.notna(), None).to_dict("records"):
+                        q("INSERT INTO payroll_final2(ym,code,company,section,data,by_user,at_time) VALUES(?,?,?,?,?,?,?) ON CONFLICT(ym, code) DO NOTHING",
+                          (ym_, str(rw_["Code"]), str(rw_.get("Company") or ""), str(rw_.get("Section") or ""), json.dumps(rw_, default=str),
+                           st.session_state.user, stamp_), fetch=False)
+                    _act("Payroll finalized", f"{ym_} | {f_co} / {f_se} | {len(new_)} workers | Net {new_.Net.sum():,.2f}", "payroll")
+                    st.session_state["fz_flash"] = f"Finalized {len(new_)} worker(s) of {f_co} / {f_se}" + (f" ({len(cur_) - len(new_)} were already frozen)" if len(cur_) > len(new_) else "")
                     st.rerun()
-    elif ym_:
-        with st.expander("🔒 Finalize this month's payroll (after you have paid - freezes every figure)"):
-            st.caption("Press this when the salaries are final / paid. All workers of the month are saved exactly as they are on screen now. "
-                       "Afterwards a transfer, a new rate card, a changed bonus rule or an attendance edit can NOT change this month's sheet. "
-                       "The unfinalized sheet keeps following the current data.")
-            if st.checkbox("I have checked the salary sheet - finalize " + ym_, key="fz_ck") and st.button("🔒 Finalize now", key="fz_go"):
-                win_ = st.session_state.get("_win_pay") or []
-                full_ = calc_multi("pay", min(w[0] for w in win_), max(w[1] for w in win_), (), (), (), (), [], "", True)
-                q("INSERT INTO payroll_final(ym,data,by_user,at_time,n_rows) VALUES(?,?,?,?,?) ON CONFLICT(ym) DO UPDATE SET data=excluded.data, by_user=excluded.by_user, "
-                  "at_time=excluded.at_time, n_rows=excluded.n_rows",
-                  (ym_, json.dumps({"columns": list(full_.columns), "data": full_.astype(object).where(full_.notna(), None).values.tolist()}, default=str),
-                   st.session_state.user, str(datetime.now())[:16], int(len(full_))), fetch=False)
-                _act("Payroll finalized", f"{ym_} | {len(full_)} workers | Net total {full_.Net.sum():,.2f}", "payroll")
-                st.rerun()
+                if role == "Admin" and len(un_):
+                    st.markdown("---")
+                    st.markdown("**🔄 Update frozen figures from the current data (Admin)**")
+                    st.caption("Nothing is deleted and nothing changes by itself. Press 'Show differences' to see which frozen workers would change, tick the ones you really want to update "
+                               "and apply. The old figures of an updated worker are kept (Payroll history below).")
+                    if st.button("🔍 Show differences", key="fz_diff"):
+                        st.session_state["fz_diff_on"] = (ym_, f_co, f_se)
+                    if st.session_state.get("fz_diff_on") == (ym_, f_co, f_se):
+                        win_ = st.session_state.get("_win_pay") or []
+                        liv_ = calc_multi("pay", min(w[0] for w in win_), max(w[1] for w in win_), [] if f_se == "All sections" else [f_se], (), (), (), [f_co], "", True, live=True)
+                        fr_ = q("SELECT code, data FROM payroll_final2 WHERE ym=? AND company=?" + ("" if f_se == "All sections" else " AND section=?"),
+                                (ym_, f_co) if f_se == "All sections" else (ym_, f_co, f_se))
+                        liv_i = {str(r_["Code"]): r_ for r_ in liv_.astype(object).where(liv_.notna(), None).to_dict("records")}
+                        rows_ = []
+                        for c_, d_ in zip(fr_["code"], fr_["data"]):
+                            old_ = json.loads(d_)
+                            new_ = liv_i.get(str(c_))
+                            if new_ is None:
+                                rows_.append({"Update": False, "Code": c_, "Name": old_.get("Name"), "Changed": "(not in the current sheet)", "Net frozen": old_.get("Net"), "Net now": None, "Difference": None})
+                                continue
+                            ch_ = [k for k, v in old_.items() if isinstance(v, (int, float)) and isinstance(new_.get(k), (int, float)) and abs(v - new_[k]) > 0.004]
+                            if ch_:
+                                rows_.append({"Update": True, "Code": c_, "Name": old_.get("Name"), "Changed": ", ".join(ch_), "Net frozen": old_.get("Net"),
+                                              "Net now": new_.get("Net"), "Difference": round((new_.get("Net") or 0) - (old_.get("Net") or 0), 2)})
+                        if not rows_:
+                            st.info("No difference: the frozen figures are the same as the current data.")
+                        else:
+                            ed_f = st.data_editor(pd.DataFrame(rows_), hide_index=True, use_container_width=True, disabled=["Code", "Name", "Changed", "Net frozen", "Net now", "Difference"], key="fz_ed")
+                            pick_ = [str(c_) for c_, u_ in zip(ed_f.Code, ed_f.Update) if u_ and str(c_) in liv_i]
+                            if st.checkbox(f"Yes, update {len(pick_)} worker(s) with the current figures", key="fz_ap_ck") and st.button("✅ Apply update", key="fz_ap"):
+                                stamp_ = str(datetime.now())[:16]
+                                for c_ in pick_:
+                                    o_ = q("SELECT data, by_user, at_time FROM payroll_final2 WHERE ym=? AND code=?", (ym_, c_))
+                                    q("INSERT INTO payroll_final_hist(ym,code,data,by_user,at_time,replaced_by,replaced_at) VALUES(?,?,?,?,?,?,?)",
+                                      (ym_, c_, o_["data"][0], o_["by_user"][0], o_["at_time"][0], st.session_state.user, stamp_), fetch=False)
+                                    q("UPDATE payroll_final2 SET data=?, by_user=?, at_time=? WHERE ym=? AND code=?",
+                                      (json.dumps(liv_i[c_], default=str), st.session_state.user, stamp_, ym_, c_), fetch=False)
+                                _act("Payroll updated", f"{ym_} | {f_co} / {f_se} | {len(pick_)} workers", "payroll")
+                                st.session_state.pop("fz_diff_on", None)
+                                st.session_state["fz_flash"] = f"Updated {len(pick_)} worker(s). Old figures are kept in the history."
+                                st.rerun()
+                    hh_ = q("""SELECT ym AS Month, code AS Code, by_user AS "Frozen by", at_time AS "Frozen at", replaced_by AS "Replaced by", replaced_at AS "Replaced at"
+                               FROM payroll_final_hist WHERE ym=? ORDER BY replaced_at DESC""", (ym_,))
+                    if len(hh_):
+                        with st.expander(f"📜 Payroll history - {len(hh_)} replaced figure(s) kept"):
+                            tbl(hh_, False)
+        elif not len(un_):
+            st.info("🔓 This month is not finalized yet. Only the Admin or a user with the 'finalize' permission can freeze it.")
+        if st.session_state.get("fz_flash"):
+            st.success(st.session_state.pop("fz_flash"))
     shown = False
     for gi, (a, b, cs) in enumerate(st.session_state["_grp_pay"]):
         raw_all = calc_multi("pay", a, b, f[2], f[3], f[4], f[5], cs, f[7], st.session_state["_cyc_pay"])
         nocard_warn()
         raw = pm_filter(raw_all, "pay").reset_index(drop=True)
-        if not fin_:
-            _bank_editor(raw_all, a, gi, st.session_state.get("_multi_pay"))
+        _bank_editor(raw_all[~raw_all.Code.isin(set(q("SELECT code FROM payroll_final2 WHERE ym=?", (st.session_state.get("_ym_pay") or "",))["code"]))],
+                     a, gi, st.session_state.get("_multi_pay"))
         if raw.empty:
             continue
         shown = True
@@ -3881,7 +3950,7 @@ elif page == "Settings":
                       "DO UPDATE SET pw=excluded.pw, role=excluded.role", (nu.strip(), pw(np_), nr), fetch=False)
                     st.session_state["ua_flash"] = f"User '{nu.strip()}' saved. Now choose him below and give his menu access."
                     st.rerun()
-        us_ = q("SELECT username, role, perms, lock_ok FROM users ORDER BY username")
+        us_ = q("SELECT username, role, perms, lock_ok, fin_ok FROM users ORDER BY username")
         us_ = us_[(us_.username != "admin") & (us_.username != st.session_state.user)]
         if us_.empty:
             st.info("No other users yet - add one with 'Add a new user' above.")
@@ -3909,9 +3978,11 @@ elif page == "Settings":
                 st.rerun()
             lk_ = st.checkbox("🔒 Can lock / unlock the date in the navigation bar (and work on locked dates)", value=bool(us_[us_.username == ua].lock_ok.iloc[0] == 1),
                               key=f"ua_lk_{ua}")
+            fk_ = st.checkbox("✅ Can finalize (freeze) the payroll - company / section / month wise", value=bool(us_[us_.username == ua].fin_ok.iloc[0] == 1),
+                              key=f"ua_fk_{ua}")
             c = st.columns([1, 1, 4])
             if c[0].button("💾 Save access", key="ua_save"):
-                q("UPDATE users SET lock_ok=? WHERE username=?", (1 if lk_ else 0, ua), fetch=False)
+                q("UPDATE users SET lock_ok=?, fin_ok=? WHERE username=?", (1 if lk_ else 0, 1 if fk_ else 0, ua), fetch=False)
                 q("UPDATE users SET perms=? WHERE username=?", ("|".join(ch), ua), fetch=False)
                 st.session_state["ua_flash"] = (f"Saved: {ua} can open {len(ch)} menus." if ch
                                                 else f"Saved: {ua} uses the default menus of his role.")
