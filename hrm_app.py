@@ -1,7 +1,7 @@
 """International HRM - Streamlit + SQLite (default) or PostgreSQL (set DATABASE_URL)
 Run: pip install -r requirements.txt && streamlit run hrm_app.py
 """
-import sqlite3, hashlib, io, html, calendar, hmac, re, os
+import json, sqlite3, hashlib, io, html, calendar, hmac, re, os
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, available_timezones
 import pandas as pd
@@ -730,7 +730,7 @@ def _selcol():
         return st.column_config.SelectboxColumn(options=["", "P", "A", "L", "O"])
 
 
-SCHEMA_VERSION = "2026-11-30a"   # change this whenever tables/settings change
+SCHEMA_VERSION = "2026-11-30b"   # change this whenever tables/settings change
 DEFAULTS = {"company": "My Company", "currency": "SAR", "timezone": "Asia/Riyadh",
                 "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B"}
 
@@ -759,6 +759,7 @@ def init():
     q("CREATE TABLE IF NOT EXISTS bank_pay(id INTEGER PRIMARY KEY, emp_id INT, period_from TEXT, amount REAL, UNIQUE(emp_id, period_from))", fetch=False)
     q("CREATE TABLE IF NOT EXISTS emp_rates(id INTEGER PRIMARY KEY, emp_id INT, company_id INT, basic REAL, food REAL, ot_rate REAL, special REAL, bonus TEXT, "
       "UNIQUE(emp_id, company_id))", fetch=False)
+    q("CREATE TABLE IF NOT EXISTS payroll_final(ym TEXT PRIMARY KEY, data TEXT, by_user TEXT, at_time TEXT, n_rows INT)", fetch=False)
     q("CREATE TABLE IF NOT EXISTS emp_rate_hist(id INTEGER PRIMARY KEY, emp_id INT, company_id INT, from_day TEXT, until_day TEXT, basic REAL, food REAL, ot_rate REAL, "
       "special REAL, bonus TEXT)", fetch=False)
     q("CREATE TABLE IF NOT EXISTS heavy_allow(id INTEGER PRIMARY KEY, company_id INT, dept_id INT, amount REAL DEFAULT 0, UNIQUE(company_id, dept_id))", fetch=False)
@@ -1001,6 +1002,7 @@ def pay_filters(key):
     elif multi:
         groups = [(min(g[0] for g in groups), max(g[1] for g in groups), [])]
     st.session_state["_multi_" + key] = multi
+    st.session_state["_ym_" + key] = None if custom else f"{yr}-{MONTHS.index(mo) + 1:02d}"
     st.session_state["_win_" + key] = None if custom else pay_groups(yr, MONTHS.index(mo) + 1, [])   # the pay period of EVERY company (each day is paid by the company where it was worked)
     st.session_state["_grp_" + key], st.session_state["_cyc_" + key] = groups, not custom
     st.session_state["_monlab"] = "" if custom else f"For the month of {mo}-{yr}"
@@ -1012,9 +1014,41 @@ def _pm_txt(key):
     return "" if m == "All" else f"  |  {m}"
 
 
+def snap_info(ym):
+    """(by, at, rows) of the finalized payroll of that month, or None."""
+    if not ym:
+        return None
+    d = q("SELECT by_user, at_time, n_rows FROM payroll_final WHERE ym=?", (ym,))
+    return None if d.empty else (d["by_user"][0], d["at_time"][0], int(d["n_rows"][0]))
+
+
+def snap_get(ym, sec=(), lt=(), pt=(), spn=(), co=(), qs=""):
+    """The frozen payroll rows of a finalized month, filtered like the live calculation."""
+    d = q("SELECT data FROM payroll_final WHERE ym=?", (ym,))
+    if d.empty:
+        return None
+    j = json.loads(d.data[0])
+    df = pd.DataFrame(j["data"], columns=j["columns"])
+    for col, v in (("Section", sec), ("Labour", lt), ("Pay", pt), ("Sponsor", spn), ("Company", co)):
+        if v and col in df:
+            df = df[df[col].isin(v)]
+    if qs:
+        m = pd.Series(False, index=df.index)
+        for c in ("Code", "Name", "Iqama ID", "Passport No"):
+            m |= df[c].astype(str).str.contains(qs, case=False, na=False, regex=False)
+        df = df[m]
+    return df.reset_index(drop=True)
+
+
 def calc_multi(key, d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False):
     """calc_payroll where every day is paid in the pay period of the company where it was worked, and the worker is
     shown under his CURRENT company: a worker who moved gets one row = earlier place + current place."""
+    ym = st.session_state.get("_ym_" + key)
+    if cyc and ym:
+        fz = snap_get(ym, sec, lt, pt, spn, co, qs)      # a finalized month never changes any more
+        if fz is not None:
+            _NOCARD.clear()
+            return fz
     win = st.session_state.get("_win_" + key)
     if cyc and win:
         cm = q("SELECT id, name FROM companies")
@@ -2315,6 +2349,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
         monthly = r.pay_type == "Monthly"
         full, gap, gap_used, pall, spa_used, mlast = set(), {}, set(), {}, set(), {}
         rest_used = set()
+        marked_any = {t.day for t in rws}
         if monthly:
             for mth in sorted({x[9] for x in R}):
                 lo, hi, nd, wd0 = bounds(mth)
@@ -2324,6 +2359,8 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                 span = sum(not nonwork(da + timedelta(k)) for k in range((db - da).days + 1))
                 nk = [x for x in mr if not nwf(x)]
                 gap[mth] = max(span - sum(1 for x in nk if x[1] in ("Present", "Leave", "Absent", "Off")), 0)
+                if wmap:   # a working day marked anywhere (another company, another pay period) is not a gap
+                    gap[mth] = sum(1 for k in range((db - da).days + 1) if not nonwork(da + timedelta(k)) and (da + timedelta(k)).isoformat() not in marked_any)
                 pall[mth] = sum(1 for x in nk if x[1] in ("Present", "Leave"))
                 if not wmap and lo >= D1 and hi <= D2 and sum(1 for x in nk if x[1] == "Present") >= wd0:
                     full.add(mth)
@@ -2379,7 +2416,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                     days_nw += nwk
                     # calendar rule: basic / food = amount / days of the pay period x the calendar days he was at this place
                     # (worked days, leave, Fridays / holidays inside his stay); absent and no-work days are not paid
-                    mdays = {x[0] for x in R if x[9] == mth}
+                    mdays = marked_any if wmap else {x[0] for x in R if x[9] == mth}
                     rows_ = {x[0]: x for x in gm}
                     d0, d9 = date.fromisoformat(min(rows_)), date.fromisoformat(max(rows_))
                     try:
@@ -3478,12 +3515,37 @@ elif page == "Payroll":
     st.header("Payroll")
     show_dups()
     f = pay_filters("pay")
+    ym_ = st.session_state.get("_ym_pay")
+    fin_ = snap_info(ym_)
+    if ym_ and fin_:
+        st.success(f"🔒 {ym_} payroll is FINALIZED by {fin_[0]} on {fin_[1]} ({fin_[2]} workers). The figures are frozen: later transfers, rate changes or attendance edits do NOT change this month.")
+        if role == "Admin":
+            with st.expander("🔓 Unlock this month (Admin) - the sheet is calculated again from the current data"):
+                if st.checkbox("Yes, unlock " + ym_, key="fz_un_ck") and st.button("🔓 Unlock", key="fz_un"):
+                    q("DELETE FROM payroll_final WHERE ym=?", (ym_,), fetch=False)
+                    _act("Payroll unlocked", ym_, "payroll")
+                    st.rerun()
+    elif ym_:
+        with st.expander("🔒 Finalize this month's payroll (after you have paid - freezes every figure)"):
+            st.caption("Press this when the salaries are final / paid. All workers of the month are saved exactly as they are on screen now. "
+                       "Afterwards a transfer, a new rate card, a changed bonus rule or an attendance edit can NOT change this month's sheet. "
+                       "The unfinalized sheet keeps following the current data.")
+            if st.checkbox("I have checked the salary sheet - finalize " + ym_, key="fz_ck") and st.button("🔒 Finalize now", key="fz_go"):
+                win_ = st.session_state.get("_win_pay") or []
+                full_ = calc_multi("pay", min(w[0] for w in win_), max(w[1] for w in win_), (), (), (), (), [], "", True)
+                q("INSERT INTO payroll_final(ym,data,by_user,at_time,n_rows) VALUES(?,?,?,?,?) ON CONFLICT(ym) DO UPDATE SET data=excluded.data, by_user=excluded.by_user, "
+                  "at_time=excluded.at_time, n_rows=excluded.n_rows",
+                  (ym_, json.dumps({"columns": list(full_.columns), "data": full_.astype(object).where(full_.notna(), None).values.tolist()}, default=str),
+                   st.session_state.user, str(datetime.now())[:16], int(len(full_))), fetch=False)
+                _act("Payroll finalized", f"{ym_} | {len(full_)} workers | Net total {full_.Net.sum():,.2f}", "payroll")
+                st.rerun()
     shown = False
     for gi, (a, b, cs) in enumerate(st.session_state["_grp_pay"]):
         raw_all = calc_multi("pay", a, b, f[2], f[3], f[4], f[5], cs, f[7], st.session_state["_cyc_pay"])
         nocard_warn()
         raw = pm_filter(raw_all, "pay").reset_index(drop=True)
-        _bank_editor(raw_all, a, gi, st.session_state.get("_multi_pay"))
+        if not fin_:
+            _bank_editor(raw_all, a, gi, st.session_state.get("_multi_pay"))
         if raw.empty:
             continue
         shown = True
