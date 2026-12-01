@@ -1368,7 +1368,7 @@ def hdr_of(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs=""):
     h = Hdr(f"Period: {dmy(d1)} to {dmy(d2)}   |   Company: {j(co)}   |   Sponsor: {j(spn)}   |   Section: {j(sec)}   |   "
             f"Labour: {j(lt)}   |   Pay type: {j(pt)}")
     h.co, h.kofil = j(co), j(spn)
-    h.left = [f"Period from: {dmy(d1)}  to  {dmy(d2)}", f"Section: {j(sec)}", f"Labour: {j(lt)}", f"Pay type: {j(pt)}"]
+    h.left = [f"Period from: {dmy(d1)}  to  {dmy(d2)}", f"Section: {j(sec)}, Labour: {j(lt)}, Pay type: {j(pt)}"]
     h.month = st.session_state.get("_monlab", "") or f"{dmy(d1)} to {dmy(d2)}"
     h.sponsors = list(spn)
     return h
@@ -1935,6 +1935,22 @@ def df_pdf(df, title, hdr=""):
     return b.getvalue()
 
 
+def _wrap_left(lines, width, fs=6.5):
+    """The small filter lines: a line that is wider than the free space continues on the next line (split at the commas)."""
+    out = []
+    for ln in lines:
+        cur = ""
+        for part in ln.split(", "):
+            t_ = part if not cur else cur + ", " + part
+            if cur and _sw(_ar(t_), "Helvetica", fs) > width:
+                out.append(cur + ",")
+                cur = part
+            else:
+                cur = t_
+        out.append(cur)
+    return out
+
+
 def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Helvetica", style="Regular", fsize=0):
     """Only the chosen columns, your row height / font / size, a header on EVERY page (client company big + bold, kofil bold,
     'For the month of ...'; period / section / labour / pay type at the top left) and 'Approved by' at the bottom right."""
@@ -1976,7 +1992,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
                 sz -= 0.5
             _cstr(c, W / 2, y, txt, fn, sz, "c")
             y -= sz + 5
-        for i, ln in enumerate(getattr(hdr, "left", [str(hdr)])):
+        for i, ln in enumerate(_wrap_left(getattr(hdr, "left", [str(hdr)]), max(150, (W - 360) / 2 - m))):
             _cstr(c, m, H - 20 - off - i * 8.5, ln, "Helvetica", 6.5)
         _cstr(c, W - m, H - 20 - off, f"{S('company')} - {title}", "Helvetica", 6.5, "r")
         _cstr(c, W - m, H - 28.5 - off, f"Page {doc.page}   |   Printed {dmy(today())}", "Helvetica", 6.5, "r")
@@ -2218,9 +2234,9 @@ def _kmonth(hdr):
 def _kinfo(hdr):
     """The filter text in two short lines (company is left out - it is the big title)."""
     h = list(getattr(hdr, "left", []) or [])
-    if len(h) < 4:
+    if len(h) < 2:
         return [str(hdr), ""]
-    return [f"{h[0]}   |   Sponsor: {getattr(hdr, 'kofil', 'All')}", f"{h[1]}   |   {h[2]}   |   {h[3]}"]
+    return [f"{h[0]}   |   Sponsor: {getattr(hdr, 'kofil', 'All')}", h[1]]
 
 
 _KSUB = "Company & Out Labour Salary Summary"
