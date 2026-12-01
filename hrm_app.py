@@ -3646,7 +3646,8 @@ elif page == "Payroll":
                         sel_ = q("SELECT code FROM payroll_final2 WHERE ym=? AND company=?" + ("" if f_se == "All sections" else " AND section=?"),
                                  (ym_, f_co) if f_se == "All sections" else (ym_, f_co, f_se))["code"].tolist()
                         st.write(f"{len(sel_)} frozen worker(s) in {f_co} / {f_se} for {ym_}.")
-                        if sel_ and st.text_input("Type DELETE to confirm", key="fz_del_t") == "DELETE" and st.button("🗑 Delete permanently", key="fz_del"):
+                        del_ck = st.checkbox(f"Yes, delete the frozen figures of {len(sel_)} worker(s) permanently", key="fz_del_ck") if sel_ else False
+                        if sel_ and st.button("🗑 Delete permanently", key="fz_del", disabled=not del_ck) and del_ck:
                             for c_ in sel_:
                                 q("DELETE FROM payroll_final2 WHERE ym=? AND code=?", (ym_, c_), fetch=False)
                                 q("DELETE FROM payroll_final_hist WHERE ym=? AND code=?", (ym_, c_), fetch=False)
