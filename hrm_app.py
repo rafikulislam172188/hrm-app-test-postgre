@@ -1694,7 +1694,7 @@ def _logo():
     wd = [stringWidth(t[0], "Helvetica-Bold", s1) + 2 * pad if t[0] else 0,
           stringWidth(t[1], "Helvetica-Bold", s2) if t[1] else 0, stringWidth(t[2], "Helvetica", s3) if t[2] else 0]
     tw = max(wd)
-    gap = lh * 0.22 if (ir is not None and tw) else 0
+    gap = lh * 0.04 if (ir is not None and tw) else 0
     return ir, iw_, lh, S("logo_pos"), dict(t=t, sz=(s1, s2, s3), pad=pad, tw=tw, gap=gap, total=iw_ + gap + tw)
 
 
