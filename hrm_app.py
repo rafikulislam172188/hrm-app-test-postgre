@@ -1694,7 +1694,7 @@ def _logo():
     wd = [stringWidth(t[0], "Helvetica-Bold", s1) + 2 * pad if t[0] else 0,
           stringWidth(t[1], "Helvetica-Bold", s2) if t[1] else 0, stringWidth(t[2], "Helvetica", s3) if t[2] else 0]
     tw = max(wd)
-    gap = lh * 0.22 if (ir is not None and tw) else 0
+    gap = lh * 0.04 if (ir is not None and tw) else 0
     return ir, iw_, lh, S("logo_pos"), dict(t=t, sz=(s1, s2, s3), pad=pad, tw=tw, gap=gap, total=iw_ + gap + tw)
 
 
@@ -1914,19 +1914,24 @@ def df_pdf(df, title, hdr=""):
     sty = getSampleStyleSheet()
     sm = ParagraphStyle("sm", parent=sty["Normal"], fontSize=6.5, leading=8.5)
     ctr = ParagraphStyle("ctr", parent=sty["Normal"], fontName="Helvetica-Bold", fontSize=11, leading=14, alignment=1)
-    foot = lambda c, d: _draw_logo(c, ps[0], ps[1], m, lg)
+    nrows = len(df) - (1 if istot else 0)
+
+    def foot(c, d):
+        _draw_logo(c, ps[0], ps[1], m, lg)
+        _cstr(c, m, 8, f"Printed {dmy(today())}  |  {nrows} rows", "Helvetica", 6.5)     # bottom left of every page
     from reportlab.platypus import NextPageTemplate
-    if hasattr(hdr, "kofil"):      # company name and Sponsor / Kofil centred under the title, the other filters on the left
+    if hasattr(hdr, "kofil"):      # company name, Sponsor and month centred at the top, the other filters on the left
         head_ = [Paragraph(_arp(hdr.co), ParagraphStyle("hc", parent=ctr, fontSize=12.5, leading=15)),
                  Paragraph(f"Sponsor: {_arp(hdr.kofil)}", ctr)]
+        if getattr(hdr, "month", ""):
+            head_.append(Paragraph(_arp(hdr.month), ParagraphStyle("hm", parent=ctr, fontName="Helvetica", fontSize=9.5, leading=12)))
         head_ += [Spacer(1, 1)] + [Paragraph(_arp(x), sm) for x in getattr(hdr, "left", [])]
     else:
-        head_ = [Paragraph(_arp(str(hdr)), sm)]
+        head_ = [Paragraph(f"<b>{S('company')} - {title}</b>", ParagraphStyle("h", parent=sty["Title"], fontSize=14, leading=16, spaceAfter=2)),
+                 Paragraph(_arp(str(hdr)), sm)]
     b = io.BytesIO()
     _doc2(b, ps, m, m + 4, m + off, foot).build([NextPageTemplate("later"),
-        Paragraph(f"<b>{S('company')} - {title}</b>", ParagraphStyle("h", parent=sty["Title"], fontSize=14, leading=16, spaceAfter=2)),
-        *head_, Paragraph(f"Printed {dmy(today())}  |  {len(df) - (1 if istot else 0)} rows", sm),
-        Spacer(1, 0), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
+        *head_, Spacer(1, 0), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
     return b.getvalue()
 
 
