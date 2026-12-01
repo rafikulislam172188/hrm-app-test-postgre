@@ -1516,7 +1516,6 @@ def _ar(s):
     return "".join(reversed(out) if base == "R" else out)
 
 
-@st.cache_resource(show_spinner=False)
 def _arfonts():
     """(regular, bold) font names with Arabic glyphs, or None when no such font file is installed."""
     import os
@@ -1535,6 +1534,7 @@ def _arfonts():
         for nm, pa in zip(("HRM-AR", "HRM-AR-Bold"), paths):
             if nm not in pdfmetrics.getRegisteredFontNames():
                 pdfmetrics.registerFont(TTFont(nm, pa))
+        pdfmetrics.registerFontFamily("HRM-AR", normal="HRM-AR", bold="HRM-AR-Bold", italic="HRM-AR", boldItalic="HRM-AR-Bold")   # <b> inside a Paragraph
         return "HRM-AR", "HRM-AR-Bold"
     except Exception:
         return None
@@ -1880,8 +1880,8 @@ def df_pdf(df, title, hdr=""):
     foot = lambda c, d: _draw_logo(c, ps[0], ps[1], m, lg)
     from reportlab.platypus import NextPageTemplate
     if hasattr(hdr, "kofil"):      # company name and Sponsor / Kofil centred under the title, the other filters on the left
-        head_ = [Paragraph(f"<b>{_arp(hdr.co)}</b>", ParagraphStyle("hc", parent=ctr, fontSize=12.5, leading=15)),
-                 Paragraph(f"<b>Sponsor / Kofil: {_arp(hdr.kofil)}</b>", ctr)]
+        head_ = [Paragraph(_arp(hdr.co), ParagraphStyle("hc", parent=ctr, fontSize=12.5, leading=15)),
+                 Paragraph(f"Sponsor / Kofil: {_arp(hdr.kofil)}", ctr)]
         head_ += [Spacer(1, 3)] + [Paragraph(_arp(x), sm) for x in getattr(hdr, "left", [])]
     else:
         head_ = [Paragraph(_arp(str(hdr)), sm)]
@@ -2289,11 +2289,11 @@ def kofil_pdf(d, hdr):
     first_top = m + 4                                        # the title block starts level with the logo
     need = m + off + gap + 9 + 9 * len(info)                 # the filter lines under the logo must stay clear of the table
     _doc2(b, ps, m, first_top, m + off + gap, foot).build([NextPageTemplate("later"),
-        Paragraph(f"<b>{_arp(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
+        Paragraph(_arp(_ktitle(hdr)), ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
                                                                         textColor=colors.HexColor(_KT), spaceAfter=0)),
         Paragraph(f"<b>{_KSUB}</b>", ParagraphStyle("ks", parent=sty["Normal"], fontName=fonts[1], fontSize=12, leading=15, alignment=1,
                                                       textColor=colors.HexColor("#1F3B4D"), spaceAfter=1)),
-        Paragraph(f"<b>{_arp(_kmonth(hdr))}</b>", ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
+        Paragraph(_arp(_kmonth(hdr)), ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
                                                                          alignment=1, textColor=colors.HexColor("#595959"), spaceAfter=6)),
         Spacer(1, 4 + max(0, need + 4 - (first_top + 64))), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
     return b.getvalue()
