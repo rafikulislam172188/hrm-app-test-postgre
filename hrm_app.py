@@ -1461,18 +1461,24 @@ def _sign_block(width, appr):
             return self.width, self.height
 
         def draw(self):
+            from reportlab.pdfbase.pdfmetrics import stringWidth
             c, h = self.canv, self.height
-            c.setFont("Helvetica", 8)
-            c.drawString(0, h - 9, "Prepared by")
-            c.setFont("Helvetica-Bold", 11)
-            c.drawString(0, h - 24, prep)
-            x = self.width - 45                       # 'Approved by' a little in from the right edge
-            for spn_, name in appr:
+            ins = 45                                   # both blocks sit a little in from the page edges
+
+            def block(cx, label, name):                # the label is centred over the name, whatever its length
                 c.setFont("Helvetica", 8)
-                c.drawRightString(x, h - 9, "Approved by" + (f"  ({spn_})" if len(appr) > 1 else ""))
+                c.drawCentredString(cx, h - 9, label)
                 c.setFont("Helvetica-Bold", 11)
-                c.drawRightString(x, h - 24, name)
-                x -= 190
+                c.drawCentredString(cx, h - 24, name)
+            lab = "Prepared by"
+            w1 = max(stringWidth(lab, "Helvetica", 8), stringWidth(prep, "Helvetica-Bold", 11))
+            block(ins + w1 / 2, lab, prep)
+            x = self.width - ins                       # right edge of the first 'Approved by' block
+            for spn_, name in appr:
+                lab = "Approved by" + (f"  ({spn_})" if len(appr) > 1 else "")
+                w2 = max(stringWidth(lab, "Helvetica", 8), stringWidth(name, "Helvetica-Bold", 11))
+                block(x - w2 / 2, lab, name)
+                x -= max(w2, 120) + 70
     return _Sign()
 
 
@@ -1499,7 +1505,7 @@ def _logo():
             return v if v > 0 else auto
         except (TypeError, ValueError):
             return auto
-    s1, s2, s3 = _sz("logo_s1", lh * 0.17), _sz("logo_s2", lh * 0.25), _sz("logo_s3", lh * 0.15)
+    s1, s2, s3 = _sz("logo_s1", lh * 0.145), _sz("logo_s2", lh * 0.21), _sz("logo_s3", lh * 0.13)
     pad = lh * 0.12
     wd = [stringWidth(t[0], "Helvetica-Bold", s1) + 2 * pad if t[0] else 0,
           stringWidth(t[1], "Helvetica-Bold", s2) if t[1] else 0, stringWidth(t[2], "Helvetica", s3) if t[2] else 0]
@@ -1751,7 +1757,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     appr, m, top = getattr(hdr, "appr", []), 18, 96
     lg = _logo()
     off = lg[2] + 9 if lg else 0
-    up = int(off * 0.6)                   # the title lines sit level with the logo, not under it
+    up = max(int(off * 0.6), off - 8)     # the title lines start on the same top line as the logo, not under it
     top += off - int(up * 0.7)
     bottom = m + 46                       # room kept for the Prepared by / Approved by line under the table
     fonts = _fonts(family, style)
