@@ -732,7 +732,7 @@ def _selcol():
 
 SCHEMA_VERSION = "2026-11-30d"   # change this whenever tables/settings change
 DEFAULTS = {"company": "My Company", "currency": "SAR", "timezone": "Asia/Riyadh",
-                "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B", **{f"hd{n}_{k}": v for n in (1, 2, 3) for k, v in (("font", "Helvetica"), ("size", ""), ("color", "#000000"), ("bold", "Yes"))}}
+                "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B", "tb_font": "Helvetica", "tb_size": "", "tb_color": "#000000", "tn_font": "Same as text", "th_font": "Same as text", "th_scale": "100", **{f"hd{n}_{k}": v for n in (1, 2, 3) for k, v in (("font", "Helvetica"), ("size", ""), ("color", "#000000"), ("bold", "Yes"))}}
 
 
 def init():
@@ -1760,14 +1760,31 @@ def _draw_logo(c, W, H, m, lg):
     c.restoreState()
 
 
+_NUMRE = re.compile(r"^-?[\d,]+(\.\d+)?$")
+
+
+def _fx(fonts, i, default=None):
+    return fonts[i] if len(fonts) > i and fonts[i] else default
+
+
+def _cw(txt, j, nrows, fonts, bold_last, sz):
+    """Width of one table cell: heading row (own font, size x header scale), TOTAL row (bold), figures (number font) or plain text."""
+    if j == 0:
+        return _sw(txt, fonts[1], sz * _fx(fonts, 3, 1.0))
+    last = bold_last and j == nrows - 1
+    nf = _fx(fonts, 2)
+    if nf and _NUMRE.match(txt):
+        return _sw(txt, _fx(fonts, 4, nf) if last else nf, sz)
+    return _sw(txt, _fx(fonts, 5, fonts[1]) if last else fonts[0], sz)
+
+
 def _pdf_fit(data, W, H, m, top, fs_max=8.0, check_h=True, bottom=None, fonts=("Helvetica", "Helvetica-Bold"), fixed=False,
              bold_last=False):
     """Largest font (>= 4pt) where every column is as wide as its widest text; returns font size and column widths."""
     from reportlab.pdfbase.pdfmetrics import stringWidth
     n, availw = len(data[0]), W - 2 * m - 2
     availh = H - (m if bottom is None else bottom) - top
-    bold = lambda j: j == 0 or (bold_last and j == len(data) - 1)
-    base = [max(_sw(r_[i], fonts[1] if bold(j) else fonts[0], 1) for j, r_ in enumerate(data)) for i in range(n)]
+    base = [max(_cw(r_[i], j, len(data), fonts, bold_last, 1) for j, r_ in enumerate(data)) for i in range(n)]
     fs = fs_max
     while not fixed and fs > 4:
         if sum(b * fs + 5 for b in base) <= availw and (not check_h or (fs * 1.15 + 3) * len(data) <= availh):
@@ -1783,9 +1800,9 @@ def _pdf_clip(data, wid, fs, fonts=("Helvetica", "Helvetica-Bold"), bold_last=Fa
     from reportlab.pdfbase.pdfmetrics import stringWidth
     out = []
     for j, row in enumerate(data):
-        fn, new = fonts[1] if (j == 0 or (bold_last and j == len(data) - 1)) else fonts[0], []
+        new = []
         for t_, w in zip(row, wid):
-            while len(t_) > 1 and _sw(t_, fn, fs) > w - 3:
+            while len(t_) > 1 and _cw(t_, j, len(data), fonts, bold_last, fs) > w - 3:
                 t_ = t_[:-3] + ".." if len(t_) > 3 else t_[:-1]
             new.append(t_)
         out.append(new)
@@ -1800,9 +1817,42 @@ def _pdf_style(fs, istot, rowpad=1.5, fonts=("Helvetica", "Helvetica-Bold")):
            ("TOPPADDING", (0, 0), (-1, -1), rowpad), ("BOTTOMPADDING", (0, 0), (-1, -1), rowpad),
            ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2)]
     if istot:   # TOTAL row: bold, coloured, thicker line above
-        st_ += [("FONTNAME", (0, -1), (-1, -1), fonts[1]), ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor(S("pdf_tot_bg"))),
+        st_ += [("FONTNAME", (0, -1), (-1, -1), _fx(fonts, 5, fonts[1])), ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor(S("pdf_tot_bg"))),
                 ("TEXTCOLOR", (0, -1), (-1, -1), colors.HexColor(S("pdf_tot_fg"))), ("LINEABOVE", (0, -1), (-1, -1), 1.0, colors.HexColor(S("pdf_tot_fg")))]
     return st_
+
+
+def _tfonts(family=None, style="Regular"):
+    """(text font, heading font, figures font, heading size scale, figures bold font, text bold font) - chosen in Settings."""
+    body, bold = _fonts(family or S("tb_font") or "Helvetica", style)
+    hf = S("th_font")
+    hb = _fonts(hf, "Regular")[1] if hf and hf != "Same as text" else bold
+    nm = S("tn_font")
+    nf, nfb = _fonts(nm, "Regular") if nm and nm != "Same as text" else (None, None)
+    try:
+        hr = max(0.5, min(3.0, float(S("th_scale") or 100) / 100))
+    except (TypeError, ValueError):
+        hr = 1.0
+    return body, hb, nf, hr, nfb, bold
+
+
+def _tlook(cl, rep_, istot, fs, fonts):
+    """Style commands: heading size, text colour of the rows, font of the figures."""
+    cmds = []
+    hr = _fx(fonts, 3, 1.0)
+    if abs(hr - 1.0) > 0.01:
+        cmds.append(("FONTSIZE", (0, rep_ - 1), (-1, rep_ - 1), fs * hr))
+    last = len(cl) - 1
+    b_end = last - 1 if istot else last
+    if b_end >= rep_:
+        cmds.append(("TEXTCOLOR", (0, rep_), (-1, b_end), _hexc("tb_color", "#000000")))
+    nf = _fx(fonts, 2)
+    if nf:
+        for r in range(rep_, len(cl)):
+            for c_, v in enumerate(cl[r]):
+                if isinstance(v, str) and _NUMRE.match(v):
+                    cmds.append(("FONTNAME", (c_, r), (c_, r), _fx(fonts, 4, nf) if (istot and r == last) else nf))
+    return cmds
 
 
 PAY_GROUPS = [
@@ -1996,13 +2046,14 @@ def df_pdf(df, title, hdr=""):
     bottom = m + 46                       # room kept for the Prepared by / Approved by line under the table
     lg = _logo()
     off = lg[2] + 4 if lg else 0
-    fonts = _fonts()
+    fonts = _tfonts()
+    tbs = float(S("tb_size") or 0)
     wj0 = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC]
     raw = {j: df.iloc[:, j].tolist() for j in wj0}
     wj = wj0
     fitd = _wrap_fit(data, raw, wj, 9, False)
     for ps in ([landscape(A4)] if len(df.columns) <= 14 else []) + [landscape(A3)]:
-        fs, wid = _pdf_fit(fitd, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
+        fs, wid = _pdf_fit(fitd, ps[0], ps[1], m, 112 + off, fs_max=tbs if tbs > 0 else 8.0, bottom=bottom, fonts=fonts, bold_last=istot)
         if fs >= 6:
             break
     cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
@@ -2010,7 +2061,7 @@ def df_pdf(df, title, hdr=""):
     if wj:
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, repeatRows=rep_)
-    t.setStyle(TableStyle(_pdf_style(fs, istot, 1.5, fonts) + extra + _red_pdf(df, data, rep_, fonts) + _astyle(cl, rep_, istot)))
+    t.setStyle(TableStyle(_pdf_style(fs, istot, 1.5, fonts) + extra + _tlook(cl, rep_, istot, fs, fonts) + _red_pdf(df, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     sty = getSampleStyleSheet()
     sm = ParagraphStyle("sm", parent=sty["Normal"], fontSize=6.5, leading=8.5)
     ctr = ParagraphStyle("ctr", parent=sty["Normal"], fontName="Helvetica-Bold", fontSize=11, leading=14, alignment=1)
@@ -2073,7 +2124,9 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     up = max(int(off * 0.6), off - 8)     # the title lines start on the same top line as the logo, not under it
     top += off - int(up * 0.7) - 32      # table / form starts higher (the small left-hand lines need less room)
     bottom = m + 46                       # room kept for the Prepared by / Approved by line under the table
-    fonts = _fonts(family, style)
+    fonts = _tfonts(None if family == "Helvetica" else family, style)
+    if fsize <= 0 and float(S("tb_size") or 0) > 0:
+        fsize = float(S("tb_size"))                   # size from Settings when the print window leaves it on automatic
     if fit:
         rowh = max(8, min(rowh, (H - top - bottom) / len(data)))
     auto = min(11.0, max(4.5, rowh * 0.5))
@@ -2089,7 +2142,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     if wj and rowh >= 2 * (fs + 1.5) + 2:
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
-    t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _red_pdf(d, data, rep_, fonts) + _astyle(cl, rep_, istot)))
+    t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _tlook(cl, rep_, istot, fs, fonts) + _red_pdf(d, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     hl1, hl2, hl3 = _hl(1, 17), _hl(2, 10), _hl(3, 9)
     lines = [(getattr(hdr, "co", "All"),) + hl1, (f"Sponsor: {getattr(hdr, 'kofil', 'All')}",) + hl2, (getattr(hdr, "month", ""),) + hl3]
 
@@ -4305,6 +4358,20 @@ elif page == "Settings":
         hdv[f"hd{n_}_size"] = hc_[1].number_input(f"{nm_} - size (pt)", 0.0, 60.0, float(S(f"hd{n_}_size") or 0), 0.5, key=f"hds{n_}")
         hdv[f"hd{n_}_color"] = hc_[2].color_picker(f"{nm_} - colour", S(f"hd{n_}_color") or "#000000", key=f"hdc{n_}")
         hdv[f"hd{n_}_bold"] = "Yes" if hc_[3].checkbox("Bold", (S(f"hd{n_}_bold") or "Yes") == "Yes", key=f"hdb{n_}") else "No"
+    st.caption("Table of the printed sheet: text font / size / colour, a separate font for the money figures, and the heading row font and size "
+               "(heading size is a % of the text size). Text size 0 = automatic (as big as the page allows).")
+    tc1 = st.columns([2, 1, 1])
+    tfam_ = font_families()
+    tcur_ = S("tb_font") or "Helvetica"
+    tbv = {"tb_font": tc1[0].selectbox("Table text - font", tfam_, tfam_.index(tcur_) if tcur_ in tfam_ else 0, key="tbf"),
+           "tb_size": tc1[1].number_input("Table text - size (pt)", 0.0, 30.0, float(S("tb_size") or 0), 0.5, key="tbs"),
+           "tb_color": tc1[2].color_picker("Table text - colour", S("tb_color") or "#000000", key="tbc")}
+    tc2 = st.columns([2, 2, 1])
+    same_ = ["Same as text"] + tfam_
+    for k_, lab_, col_ in (("tn_font", "Money figures - font", tc2[0]), ("th_font", "Heading row - font", tc2[1])):
+        cur2_ = S(k_) or "Same as text"
+        tbv[k_] = col_.selectbox(lab_, same_, same_.index(cur2_) if cur2_ in same_ else 0, key="x_" + k_)
+    tbv["th_scale"] = tc2[2].number_input("Heading size (% of text)", 50, 300, int(float(S("th_scale") or 100)), 5, key="ths")
     cc = st.columns(5)
     hbg = cc[0].color_picker("Header row colour", S("pdf_head_bg"))
     hfg = cc[1].color_picker("Header text colour", S("pdf_head_fg"))
@@ -4330,7 +4397,7 @@ elif page == "Settings":
             if not new_logo:
                 st.error("The logo file is too big - use a smaller picture.")
         for k, v in dict(logo_b64=new_logo, logo_t1=lt1, logo_t2=lt2, logo_t3=lt3, logo_pos=lpos, logo_h=lhh, logo_s1=ls1, logo_s2=ls2, logo_s3=ls3, logo_c1=lc1, logo_c1t=lc1t, logo_c2=lc2, logo_c3=lc3, prepared_by=prb, pdf_head_bg=hbg, pdf_head_fg=hfg,
-                         pdf_tot_bg=tbg, pdf_tot_fg=tfg, **hdv).items():
+                         pdf_tot_bg=tbg, pdf_tot_fg=tfg, **hdv, **tbv).items():
             q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)), fetch=False)
         st.success("Saved - all new prints use it."); st.rerun()
     if bc[1].button("🗑 Remove logo", key="logo_del"):
