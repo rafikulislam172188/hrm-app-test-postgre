@@ -1989,7 +1989,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     lg = _logo()
     off = lg[2] + 9 if lg else 0
     up = max(int(off * 0.6), off - 8)     # the title lines start on the same top line as the logo, not under it
-    top += off - int(up * 0.7) - 10      # table / form starts higher (the small left-hand lines need less room)
+    top += off - int(up * 0.7) - 32      # table / form starts higher (the small left-hand lines need less room)
     bottom = m + 46                       # room kept for the Prepared by / Approved by line under the table
     fonts = _fonts(family, style)
     if fit:
