@@ -3620,11 +3620,13 @@ elif page == "Payroll":
                                 rows_.append({"Update": True, "Code": c_, "Name": old_.get("Name"), "Changed": ", ".join(ch_), "Net frozen": old_.get("Net"),
                                               "Net now": new_.get("Net"), "Difference": round((new_.get("Net") or 0) - (old_.get("Net") or 0), 2)})
                         if not rows_:
-                            st.info("No difference: the frozen figures are the same as the current data.")
+                            st.info(f"No difference: the {len(fr_)} frozen worker(s) of {f_co} / {f_se} have exactly the same figures as the current data, so there is nothing to update."
+                                    if len(fr_) else f"Nothing is frozen for {f_co} / {f_se}. Choose the company and section that appear in the 'FINALIZED' list above.")
                         else:
                             ed_f = st.data_editor(pd.DataFrame(rows_), hide_index=True, use_container_width=True, disabled=["Code", "Name", "Changed", "Net frozen", "Net now", "Difference"], key="fz_ed")
                             pick_ = [str(c_) for c_, u_ in zip(ed_f.Code, ed_f.Update) if u_ and str(c_) in liv_i]
-                            if st.checkbox(f"Yes, update {len(pick_)} worker(s) with the current figures", key="fz_ap_ck") and st.button("✅ Apply update", key="fz_ap"):
+                            ap_ck = st.checkbox(f"Yes, update {len(pick_)} worker(s) with the current figures", key="fz_ap_ck")
+                            if st.button("✅ Apply update", key="fz_ap", disabled=not ap_ck) and ap_ck:
                                 stamp_ = str(datetime.now())[:16]
                                 for c_ in pick_:
                                     o_ = q("SELECT data, by_user, at_time FROM payroll_final2 WHERE ym=? AND code=?", (ym_, c_))
