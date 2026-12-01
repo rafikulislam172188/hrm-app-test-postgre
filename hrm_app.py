@@ -2021,7 +2021,7 @@ def df_pdf(df, title, hdr=""):
         _cstr(c, m, 8, f"Printed {dmy(today())}  |  {nrows} rows", "Helvetica", 6.5)     # bottom left of every page
     from reportlab.platypus import NextPageTemplate
     if hasattr(hdr, "kofil"):      # company name, Sponsor and month centred at the top, the other filters on the left
-        (f1, z1, c1), (f2, z2, c2), (f3, z3, c3) = _hl(1, 12.5), _hl(2, 11), _hl(3, 9.5)
+        (f1, z1, c1), (f2, z2, c2), (f3, z3, c3) = _hl(1, 12.5), _hl(2, 9.5), _hl(3, 8)
         head_ = [Paragraph(_arp(hdr.co), ParagraphStyle("hc", parent=ctr, fontName=f1, fontSize=z1, leading=z1 * 1.2, textColor=c1)),
                  Paragraph(f"Sponsor: {_arp(hdr.kofil)}", ParagraphStyle("hs", parent=ctr, fontName=f2, fontSize=z2, leading=z2 * 1.2, textColor=c2))]
         if getattr(hdr, "month", ""):
@@ -2090,7 +2090,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _red_pdf(d, data, rep_, fonts) + _astyle(cl, rep_, istot)))
-    hl1, hl2, hl3 = _hl(1, 17), _hl(2, 12), _hl(3, 11)
+    hl1, hl2, hl3 = _hl(1, 17), _hl(2, 10), _hl(3, 9)
     lines = [(getattr(hdr, "co", "All"),) + hl1, (f"Sponsor: {getattr(hdr, 'kofil', 'All')}",) + hl2, (getattr(hdr, "month", ""),) + hl3]
 
     def head(c, doc):
