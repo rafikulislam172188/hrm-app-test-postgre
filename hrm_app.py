@@ -1995,8 +1995,28 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     if fit:
         rowh = max(8, min(rowh, (H - top - bottom) / len(data)))
     auto = min(11.0, max(4.5, rowh * 0.5))
-    fs, wid = _pdf_fit(data, W, H, m, top, fsize if fsize > 0 else auto, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
-    cl, extra, rep_ = _pay_groups(_pdf_clip(data, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
+    wj = [i for i, h_ in enumerate(data[0]) if h_ == "W.Place" and rowh >= 2 * (auto + 1.5) + 2]    # W.Place: narrow, wraps (rows tall enough)
+    fitd = data
+    if wj:
+        fitd = [r_[:] for r_ in data]
+        for r_ in fitd[1:]:
+            for j_ in wj:
+                r_[j_] = max(r_[j_].replace("W.Place", "Place").split() or [""], key=len)
+        for j_ in wj:
+            fitd[0][j_] = "Place"
+    fs, wid = _pdf_fit(fitd, W, H, m, top, fsize if fsize > 0 else auto, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
+    cl, extra, rep_ = _pay_groups(_pdf_clip(fitd, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
+    if wj and rowh >= 2 * (fs + 1.5) + 2:
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.platypus import Paragraph
+        wp_ = ParagraphStyle("wp", fontName=fonts[0], fontSize=fs, leading=fs + 1.5)
+        dcol = [c for c in d.columns if c in cols]
+        for j_ in wj:
+            cl[rep_ - 1][j_] = "W.\nPlace"
+            for k_, v_ in enumerate(d[dcol[j_]].tolist()):
+                if istot and k_ == len(d) - 1:
+                    continue
+                cl[rep_ + k_][j_] = Paragraph(_arp("" if pd.isna(v_) else str(v_)).replace("W.Place", "W.<br/>Place"), wp_)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _red_pdf(d, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     lines = [(getattr(hdr, "co", "All"), "Helvetica-Bold", 17), (f"Sponsor: {getattr(hdr, 'kofil', 'All')}", "Helvetica-Bold", 12),
