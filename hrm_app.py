@@ -2021,7 +2021,7 @@ def df_pdf(df, title, hdr=""):
         _cstr(c, m, 8, f"Printed {dmy(today())}  |  {nrows} rows", "Helvetica", 6.5)     # bottom left of every page
     from reportlab.platypus import NextPageTemplate
     if hasattr(hdr, "kofil"):      # company name, Sponsor and month centred at the top, the other filters on the left
-        (f1, z1, c1), (f2, z2, c2), (f3, z3, c3) = _hl(1, 12.5), _hl(2, 9.5), _hl(3, 8)
+        (f1, z1, c1), (f2, z2, c2), (f3, z3, c3) = _hl(1, 12.5), _hl(2, 10), _hl(3, 9)
         head_ = [Paragraph(_arp(hdr.co), ParagraphStyle("hc", parent=ctr, fontName=f1, fontSize=z1, leading=z1 * 1.2, textColor=c1)),
                  Paragraph(f"Sponsor: {_arp(hdr.kofil)}", ParagraphStyle("hs", parent=ctr, fontName=f2, fontSize=z2, leading=z2 * 1.2, textColor=c2))]
         if getattr(hdr, "month", ""):
