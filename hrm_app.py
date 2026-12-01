@@ -3638,6 +3638,21 @@ elif page == "Payroll":
                                 st.session_state.pop("fz_diff_on", None)
                                 st.session_state["fz_flash"] = f"Updated {len(pick_)} worker(s). Old figures are kept in the history."
                                 st.rerun()
+                    if role == "Admin":
+                        st.markdown("---")
+                        st.markdown("**🗑 Permanently delete frozen figures (Admin only)**")
+                        st.caption("For test data or a real mistake: removes the frozen figures of the chosen Company / Section for this month AND their history, for good. "
+                                   "The workers' attendance etc. are not touched - their sheet is calculated live again. This cannot be undone.")
+                        sel_ = q("SELECT code FROM payroll_final2 WHERE ym=? AND company=?" + ("" if f_se == "All sections" else " AND section=?"),
+                                 (ym_, f_co) if f_se == "All sections" else (ym_, f_co, f_se))["code"].tolist()
+                        st.write(f"{len(sel_)} frozen worker(s) in {f_co} / {f_se} for {ym_}.")
+                        if sel_ and st.text_input("Type DELETE to confirm", key="fz_del_t") == "DELETE" and st.button("🗑 Delete permanently", key="fz_del"):
+                            for c_ in sel_:
+                                q("DELETE FROM payroll_final2 WHERE ym=? AND code=?", (ym_, c_), fetch=False)
+                                q("DELETE FROM payroll_final_hist WHERE ym=? AND code=?", (ym_, c_), fetch=False)
+                            _act("Payroll frozen figures deleted", f"{ym_} | {f_co} / {f_se} | {len(sel_)} workers", "payroll")
+                            st.session_state["fz_flash"] = f"Deleted the frozen figures of {len(sel_)} worker(s) permanently."
+                            st.rerun()
                     hh_ = q("""SELECT ym AS Month, code AS Code, by_user AS "Frozen by", at_time AS "Frozen at", replaced_by AS "Replaced by", replaced_at AS "Replaced at"
                                FROM payroll_final_hist WHERE ym=? ORDER BY replaced_at DESC""", (ym_,))
                     if len(hh_):
@@ -4212,6 +4227,9 @@ def manage(table, sql, params=(), edit=(), fks=None, selects=None, hide=(), used
                             before_del(isorow(r))
                         for t, c in cascade:
                             q(f"DELETE FROM {t} WHERE {c}=?", (i,), fetch=False)
+                        if table == "employees":     # the frozen payroll rows (and their history) of a deleted worker go too
+                            for t_ in ("payroll_final2", "payroll_final_hist"):
+                                q(f"DELETE FROM {t_} WHERE code=?", (str(r.get("code") or ""),), fetch=False)
                         q(f"DELETE FROM {table} WHERE id=?", (i,), fetch=False)
                         n += 1
                     if n:
