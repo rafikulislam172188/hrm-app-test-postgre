@@ -1893,6 +1893,71 @@ def _doc2(b, ps, m, first_top, later_top, cb, bottom=None):
     return doc
 
 
+_WRAPC = ("W.Place", "Sponsor")      # columns whose text wraps onto several lines (W.Place; Sponsor: English first, Arabic below)
+
+
+def _sp_split(t):
+    """Sponsor text -> (English part, Arabic part)."""
+    toks = str(t).split()
+    return " ".join(w for w in toks if not _AR_RE.search(w)).strip(" .-"), " ".join(w for w in toks if _AR_RE.search(w))
+
+
+def _wrap_words(text, width, fs, fn):
+    out, cur = [], ""
+    for w in text.split():
+        t_ = (cur + " " + w).strip()
+        if cur and _sw(_ar(t_), fn, fs) > width:
+            out.append(cur)
+            cur = w
+        else:
+            cur = t_
+    return out + ([cur] if cur else [])
+
+
+def _sp_markup(t, width, fs, fn):
+    en, ar = _sp_split(t)
+    return "<br/>".join([html.escape(x) for x in _wrap_words(en, width, fs, fn)] + [_arp(x) for x in _wrap_words(ar, width, fs, fn)])
+
+
+def _wrap_fit(data, raw, wj, cap=9):
+    """Copy of the table data where each wrapping column holds only a short sample, so the column gets a narrow width."""
+    fitd = [r_[:] for r_ in data]
+    for j in wj:
+        for k, r_ in enumerate(fitd[1:]):
+            v = str(raw[j][k])
+            if data[0][j] == "W.Place":
+                r_[j] = max(v.replace("W.Place", "Place").split() or [""], key=len)
+            else:
+                en, ar = _sp_split(v)
+                cand = [en[:18 if cap >= 4 else 28 if cap == 3 else 60]] + en.split() + [_ar(w) for w in ar.split()]
+                r_[j] = max(cand, key=lambda x: _sw(x, "Helvetica", 1))
+        if data[0][j] == "W.Place":
+            fitd[0][j] = "Place"                                           # the heading is split 'W.' / 'Place'
+    return fitd
+
+
+def _wrap_back(c0, data, wj):
+    """The real column names back into the heading row (the sample text only decided the width)."""
+    for j in wj:
+        c0[0][j] = data[0][j]
+    return c0
+
+
+def _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot):
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph
+    wp_ = ParagraphStyle("wp", fontName=fonts[0], fontSize=fs, leading=fs + 1.5)
+    for j in wj:
+        isw = cl[rep_ - 1][j] == "W.Place"
+        if isw:
+            cl[rep_ - 1][j] = "W.\nPlace"
+        for k, v in enumerate(raw[j]):
+            if istot and k == len(raw[j]) - 1:
+                continue
+            v = "" if v is None or (isinstance(v, float) and v != v) else str(v)
+            cl[rep_ + k][j] = Paragraph(_arp(v).replace("W.Place", "W.<br/>Place") if isw else _sp_markup(v, wid[j] - 5, fs, fonts[0]), wp_)
+
+
 def df_pdf(df, title, hdr=""):
     """One landscape page whenever possible; every column is as wide as its text, nothing overlaps."""
     from reportlab.lib.pagesizes import A3, A4, landscape
@@ -1906,28 +1971,16 @@ def df_pdf(df, title, hdr=""):
     lg = _logo()
     off = lg[2] + 4 if lg else 0
     fonts = _fonts()
-    wj = [i for i, h_ in enumerate(data[0]) if h_ == "W.Place"]          # W.Place: narrow column, long text wraps onto more lines
-    fitd = data
-    if wj:
-        fitd = [r_[:] for r_ in data]
-        for r_ in fitd[1:]:
-            for j_ in wj:
-                r_[j_] = max(r_[j_].replace("W.Place", "Place").split() or [""], key=len)
-        for j_ in wj:
-            fitd[0][j_] = "Place"                                          # the heading is split 'W.' / 'Place'
+    wj = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC]
+    raw = {j: df.iloc[:, j].tolist() for j in wj}
+    fitd = _wrap_fit(data, raw, wj) if wj else data
     for ps in ([landscape(A4)] if len(df.columns) <= 14 else []) + [landscape(A3)]:
         fs, wid = _pdf_fit(fitd, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
         if fs >= 6:
             break
-    cl, extra, rep_ = _pay_groups(_pdf_clip(fitd, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
+    cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
     if wj:
-        wp_ = ParagraphStyle("wp", fontName=fonts[0], fontSize=fs, leading=fs + 1.5)
-        for j_ in wj:
-            cl[rep_ - 1][j_] = "W.\nPlace"
-            for k_, v_ in enumerate(df.iloc[:, j_].tolist()):
-                if istot and k_ == len(df) - 1:
-                    continue
-                cl[rep_ + k_][j_] = Paragraph(_arp("" if pd.isna(v_) else str(v_)).replace("W.Place", "W.<br/>Place"), wp_)
+        _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 1.5, fonts) + extra + _red_pdf(df, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     sty = getSampleStyleSheet()
@@ -1995,28 +2048,14 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     if fit:
         rowh = max(8, min(rowh, (H - top - bottom) / len(data)))
     auto = min(11.0, max(4.5, rowh * 0.5))
-    wj = [i for i, h_ in enumerate(data[0]) if h_ == "W.Place" and rowh >= 2 * (auto + 1.5) + 2]    # W.Place: narrow, wraps (rows tall enough)
-    fitd = data
-    if wj:
-        fitd = [r_[:] for r_ in data]
-        for r_ in fitd[1:]:
-            for j_ in wj:
-                r_[j_] = max(r_[j_].replace("W.Place", "Place").split() or [""], key=len)
-        for j_ in wj:
-            fitd[0][j_] = "Place"
+    wj = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC and rowh >= 2 * (auto + 1.5) + 2]    # wrapping columns (rows tall enough)
+    dcol = [c for c in d.columns if c in cols]
+    raw = {j: d[dcol[j]].tolist() for j in wj}
+    fitd = _wrap_fit(data, raw, wj, int((rowh - 2) / (auto + 1.5))) if wj else data
     fs, wid = _pdf_fit(fitd, W, H, m, top, fsize if fsize > 0 else auto, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
-    cl, extra, rep_ = _pay_groups(_pdf_clip(fitd, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
+    cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
     if wj and rowh >= 2 * (fs + 1.5) + 2:
-        from reportlab.lib.styles import ParagraphStyle
-        from reportlab.platypus import Paragraph
-        wp_ = ParagraphStyle("wp", fontName=fonts[0], fontSize=fs, leading=fs + 1.5)
-        dcol = [c for c in d.columns if c in cols]
-        for j_ in wj:
-            cl[rep_ - 1][j_] = "W.\nPlace"
-            for k_, v_ in enumerate(d[dcol[j_]].tolist()):
-                if istot and k_ == len(d) - 1:
-                    continue
-                cl[rep_ + k_][j_] = Paragraph(_arp("" if pd.isna(v_) else str(v_)).replace("W.Place", "W.<br/>Place"), wp_)
+        _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _red_pdf(d, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     lines = [(getattr(hdr, "co", "All"), "Helvetica-Bold", 17), (f"Sponsor: {getattr(hdr, 'kofil', 'All')}", "Helvetica-Bold", 12),
