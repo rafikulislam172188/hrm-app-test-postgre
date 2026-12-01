@@ -1365,7 +1365,7 @@ class Hdr(str):
 
 def hdr_of(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs=""):
     j = lambda x: ", ".join(x) if x else "All"
-    h = Hdr(f"Period: {dmy(d1)} to {dmy(d2)}   |   Company: {j(co)}   |   Kofil: {j(spn)}   |   Section: {j(sec)}   |   "
+    h = Hdr(f"Period: {dmy(d1)} to {dmy(d2)}   |   Company: {j(co)}   |   Sponsor: {j(spn)}   |   Section: {j(sec)}   |   "
             f"Labour: {j(lt)}   |   Pay type: {j(pt)}")
     h.co, h.kofil = j(co), j(spn)
     h.left = [f"Period from: {dmy(d1)}  to  {dmy(d2)}", f"Section: {j(sec)}", f"Labour: {j(lt)}", f"Pay type: {j(pt)}"]
@@ -1918,7 +1918,7 @@ def df_pdf(df, title, hdr=""):
     from reportlab.platypus import NextPageTemplate
     if hasattr(hdr, "kofil"):      # company name and Sponsor / Kofil centred under the title, the other filters on the left
         head_ = [Paragraph(_arp(hdr.co), ParagraphStyle("hc", parent=ctr, fontSize=12.5, leading=15)),
-                 Paragraph(f"Sponsor / Kofil: {_arp(hdr.kofil)}", ctr)]
+                 Paragraph(f"Sponsor: {_arp(hdr.kofil)}", ctr)]
         head_ += [Spacer(1, 1)] + [Paragraph(_arp(x), sm) for x in getattr(hdr, "left", [])]
     else:
         head_ = [Paragraph(_arp(str(hdr)), sm)]
@@ -1959,7 +1959,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     cl, extra, rep_ = _pay_groups(_pdf_clip(data, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _red_pdf(d, data, rep_, fonts) + _astyle(cl, rep_, istot)))
-    lines = [(getattr(hdr, "co", "All"), "Helvetica-Bold", 17), (f"Sponsor / Kofil: {getattr(hdr, 'kofil', 'All')}", "Helvetica-Bold", 12),
+    lines = [(getattr(hdr, "co", "All"), "Helvetica-Bold", 17), (f"Sponsor: {getattr(hdr, 'kofil', 'All')}", "Helvetica-Bold", 12),
              (getattr(hdr, "month", ""), "Helvetica-Bold", 11)]
 
     def head(c, doc):
@@ -2022,7 +2022,7 @@ def pay_xlsx(df, title, hdr):
     fill = lambda h: PatternFill("solid", fgColor=h.lstrip("#"))
     head_f, tot_f = fill(S("pdf_head_bg")), fill(S("pdf_tot_bg"))
     r0 = 1
-    for txt, sz in ((f"{getattr(hdr, 'co', '') or S('company')} - {title}", 14), (f"Sponsor / Kofil: {getattr(hdr, 'kofil', 'All')}   {getattr(hdr, 'month', '')}", 11)):
+    for txt, sz in ((f"{getattr(hdr, 'co', '') or S('company')} - {title}", 14), (f"Sponsor: {getattr(hdr, 'kofil', 'All')}   {getattr(hdr, 'month', '')}", 11)):
         ws.merge_cells(start_row=r0, start_column=1, end_row=r0, end_column=n)
         c = ws.cell(r0, 1, txt)
         c.font, c.alignment = Font(bold=True, size=sz), Alignment(horizontal="center")
@@ -2215,7 +2215,7 @@ def _kinfo(hdr):
     h = list(getattr(hdr, "left", []) or [])
     if len(h) < 4:
         return [str(hdr), ""]
-    return [f"{h[0]}   |   Kofil: {getattr(hdr, 'kofil', 'All')}", f"{h[1]}   |   {h[2]}   |   {h[3]}"]
+    return [f"{h[0]}   |   Sponsor: {getattr(hdr, 'kofil', 'All')}", f"{h[1]}   |   {h[2]}   |   {h[3]}"]
 
 
 _KSUB = "Company & Out Labour Salary Summary"
