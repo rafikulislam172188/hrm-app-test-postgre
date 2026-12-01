@@ -1893,7 +1893,7 @@ def _doc2(b, ps, m, first_top, later_top, cb, bottom=None):
     return doc
 
 
-_WRAPC = ()      # body columns that wrap onto several lines (off: W.Place / Sponsor stay on one line; add "W.Place" or "Sponsor" to turn on)
+_WRAPC = ("W.Place", "Sponsor")      # columns whose text goes onto several lines (W.Place: "W." above "Place"; Sponsor: English above, Arabic below)
 
 
 def _sp_split(t):
@@ -1953,10 +1953,7 @@ def _wrap_back(c0, data, wj):
 
 
 def _hdr_wrap(cl, rep_, extra):
-    """Column headings: long ones go onto 2-3 lines, centred in the cell."""
-    for j, v in enumerate(cl[rep_ - 1]):
-        if isinstance(v, str) and " " in v:
-            cl[rep_ - 1][j] = v.replace(" ", "\n")
+    """Column headings: centred in the cell (horizontally and vertically)."""
     extra.append(("ALIGN", (0, rep_ - 1), (-1, rep_ - 1), "CENTER"))
     extra.append(("VALIGN", (0, rep_ - 1), (-1, rep_ - 1), "MIDDLE"))
 
@@ -1991,20 +1988,14 @@ def df_pdf(df, title, hdr=""):
     fonts = _fonts()
     wj0 = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC]
     raw = {j: df.iloc[:, j].tolist() for j in wj0}
-    fitw = _wrap_fit(data, raw, wj0)                   # headings / Sponsor / W.Place wrap - used only when the table is too wide otherwise
+    wj = wj0
+    fitd = _wrap_fit(data, raw, wj, 9, False)
     for ps in ([landscape(A4)] if len(df.columns) <= 14 else []) + [landscape(A3)]:
-        wrapped = False
-        fs, wid = _pdf_fit(data, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
-        if fs < 8.0:
-            f2, w2 = _pdf_fit(fitw, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
-            if f2 > fs + 0.01:
-                fs, wid, wrapped = f2, w2, True
+        fs, wid = _pdf_fit(fitd, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
         if fs >= 6:
             break
-    fitd, wj = (fitw, wj0) if wrapped else (data, [])
     cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
-    if wrapped:
-        _hdr_wrap(cl, rep_, extra)
+    _hdr_wrap(cl, rep_, extra)
     if wj:
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, repeatRows=rep_)
@@ -2078,23 +2069,11 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     wj0 = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC] if hw_ else []
     dcol = [c for c in d.columns if c in cols]
     raw = {j: d[dcol[j]].tolist() for j in wj0}
-    fmax = fsize if fsize > 0 else auto
-    fs, wid = _pdf_fit(data, W, H, m, top, fmax, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
-    wrapped = False
-    if hw_:                                                    # headings / Sponsor / W.Place wrap only when the table is too wide otherwise
-        fitw = _wrap_fit(data, raw, wj0, int((rowh - 2) / (auto + 1.5)), True)
-        if fsize > 0:
-            wrapped = _nat_w(data, fsize, fonts, istot) > W - 2 * m - 2
-            if wrapped:
-                fs, wid = _pdf_fit(fitw, W, H, m, top, fmax, check_h=False, fonts=fonts, fixed=True, bold_last=istot)
-        elif fs < fmax - 0.01:
-            f2, w2 = _pdf_fit(fitw, W, H, m, top, fmax, check_h=False, fonts=fonts, fixed=False, bold_last=istot)
-            if f2 > fs + 0.01:
-                fs, wid, wrapped = f2, w2, True
-    fitd, wj = (fitw, wj0) if wrapped else (data, [])
+    wj = wj0
+    fitd = _wrap_fit(data, raw, wj, int((rowh - 2) / (auto + 1.5)), False)
+    fs, wid = _pdf_fit(fitd, W, H, m, top, fsize if fsize > 0 else auto, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
     cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
-    if wrapped and rowh >= 2 * (fs + 1.5) + 2:
-        _hdr_wrap(cl, rep_, extra)
+    _hdr_wrap(cl, rep_, extra)
     if wj and rowh >= 2 * (fs + 1.5) + 2:
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
