@@ -1390,7 +1390,7 @@ def _font_index():
         here = os.path.dirname(os.path.abspath(__file__))
     except NameError:
         here = os.getcwd()
-    for d in (os.path.join(here, "fonts"), "/usr/share/fonts", os.path.expanduser("~/.fonts")):
+    for d in (os.path.join(here, "fonts"), here, "/usr/share/fonts", os.path.expanduser("~/.fonts")):
         for root, _, fs in os.walk(d):
             for f in fs:
                 m = re.match(r"^([A-Za-z0-9]+)(?:-(Regular|Bold|Italic|BoldItalic|Oblique|BoldOblique))?\.ttf$", f)
@@ -1524,7 +1524,7 @@ def _ttf_files():
         here = os.path.dirname(os.path.abspath(__file__))
     except NameError:
         here = os.getcwd()
-    dirs = [os.path.join(here, "fonts"), "/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts")]
+    dirs = [os.path.join(here, "fonts"), here, "/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts")]
     try:
         import matplotlib
         dirs.append(os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf"))
