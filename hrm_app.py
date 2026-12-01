@@ -1516,36 +1516,73 @@ def _ar(s):
     return "".join(reversed(out) if base == "R" else out)
 
 
+@st.cache_resource(show_spinner=False)
+def _ttf_files():
+    """{lower-case file name: path} of every .ttf in the 'fonts' folder next to this file, the system font folders and matplotlib."""
+    out = {}
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        here = os.getcwd()
+    dirs = [os.path.join(here, "fonts"), "/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts")]
+    try:
+        import matplotlib
+        dirs.append(os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf"))
+    except Exception:
+        pass
+    for d in dirs:
+        for root, _, fs in os.walk(d):
+            for f in fs:
+                if f.lower().endswith(".ttf"):
+                    out.setdefault(f.lower(), os.path.join(root, f))
+    return out
+
+
+_AR_ERR = []
+
+
 def _arfonts():
-    """(regular, bold) font names with Arabic glyphs, or None when no such font file is installed."""
-    import os
+    """(regular, bold) font names that have Arabic letters, or None when no such font file can be loaded."""
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    idx = _font_index().get("DejaVu Sans")
-    paths = (idx.get("Regular"), idx.get("Bold") or idx.get("Regular")) if idx else (None, None)
-    if not paths[0]:
-        try:
-            import matplotlib
-            d_ = os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf")
-            paths = (os.path.join(d_, "DejaVuSans.ttf"), os.path.join(d_, "DejaVuSans-Bold.ttf"))
-        except Exception:
-            return None
-    try:
-        for nm, pa in zip(("HRM-AR", "HRM-AR-Bold"), paths):
-            if nm not in pdfmetrics.getRegisteredFontNames():
-                pdfmetrics.registerFont(TTFont(nm, pa))
-        pdfmetrics.registerFontFamily("HRM-AR", normal="HRM-AR", bold="HRM-AR-Bold", italic="HRM-AR", boldItalic="HRM-AR-Bold")   # <b> inside a Paragraph
+    reg_names = pdfmetrics.getRegisteredFontNames()
+    if "HRM-AR" in reg_names and "HRM-AR-Bold" in reg_names:
         return "HRM-AR", "HRM-AR-Bold"
-    except Exception:
-        return None
+    files = _ttf_files()
+    for reg, bold in (("dejavusans.ttf", "dejavusans-bold.ttf"), ("dejavusans-regular.ttf", "dejavusans-bold.ttf"),
+                      ("freesans.ttf", "freesansbold.ttf"), ("freeserif.ttf", "freeserifbold.ttf"),
+                      ("notosansarabic-regular.ttf", "notosansarabic-bold.ttf"), ("notonaskharabic-regular.ttf", "notonaskharabic-bold.ttf"),
+                      ("arial.ttf", "arialbd.ttf"), ("tahoma.ttf", "tahomabd.ttf")):
+        if reg not in files:
+            continue
+        try:
+            f_reg = TTFont("HRM-AR", files[reg])
+            if 0xFEE3 not in f_reg.face.charToGlyph:                       # no Arabic letters in this font
+                continue
+            f_b = TTFont("HRM-AR-Bold", files.get(bold, files[reg]))
+            pdfmetrics.registerFont(f_reg)
+            pdfmetrics.registerFont(f_b)
+            try:
+                pdfmetrics.registerFontFamily("HRM-AR", normal="HRM-AR", bold="HRM-AR-Bold", italic="HRM-AR", boldItalic="HRM-AR-Bold")
+            except Exception:
+                pass
+            return "HRM-AR", "HRM-AR-Bold"
+        except Exception as e:
+            _AR_ERR.append(f"{reg}: {e}")
+    if not st.session_state.get("_ar_warned"):
+        st.session_state["_ar_warned"] = True
+        st.warning("No font with Arabic letters could be loaded on the server, so Arabic names print as plain text in the PDF. "
+                   "Put DejaVuSans.ttf and DejaVuSans-Bold.ttf into the 'fonts' folder next to hrm_app.py. " + " ".join(_AR_ERR[-2:]))
+    return None
 
 
 def _afont(txt, fn):
-    """The font to draw txt (already shaped) with: Arabic text gets the Arabic font, in bold when fn is bold."""
+    """The font to draw txt (already shaped) with: Arabic text gets the Arabic font (bold when fn is bold); never an unknown name."""
     if txt and _AR_RE.search(txt):
         a = _arfonts()
         if a:
             return a[1] if "Bold" in fn else a[0]
+        return "Helvetica-Bold" if "Bold" in fn else "Helvetica"
     return fn
 
 
