@@ -1919,9 +1919,12 @@ def _sp_markup(t, width, fs, fn):
     return "<br/>".join([html.escape(x) for x in _wrap_words(en, width, fs, fn)] + [_arp(x) for x in _wrap_words(ar, width, fs, fn)])
 
 
-def _wrap_fit(data, raw, wj, cap=9):
+def _wrap_fit(data, raw, wj, cap=9, hw=True):
     """Copy of the table data where each wrapping column holds only a short sample, so the column gets a narrow width."""
     fitd = [r_[:] for r_ in data]
+    if hw:                                                                 # headings are split into one word per line: width = longest word
+        for j, h_ in enumerate(data[0]):
+            fitd[0][j] = max(h_.split() or [""], key=len)
     for j in wj:
         for k, r_ in enumerate(fitd[1:]):
             v = str(raw[j][k])
@@ -1938,9 +1941,17 @@ def _wrap_fit(data, raw, wj, cap=9):
 
 def _wrap_back(c0, data, wj):
     """The real column names back into the heading row (the sample text only decided the width)."""
-    for j in wj:
-        c0[0][j] = data[0][j]
+    c0[0] = list(data[0])
     return c0
+
+
+def _hdr_wrap(cl, rep_, extra):
+    """Column headings: long ones go onto 2-3 lines, centred in the cell."""
+    for j, v in enumerate(cl[rep_ - 1]):
+        if isinstance(v, str) and " " in v:
+            cl[rep_ - 1][j] = v.replace(" ", "\n")
+    extra.append(("ALIGN", (0, rep_ - 1), (-1, rep_ - 1), "CENTER"))
+    extra.append(("VALIGN", (0, rep_ - 1), (-1, rep_ - 1), "MIDDLE"))
 
 
 def _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot):
@@ -1973,12 +1984,13 @@ def df_pdf(df, title, hdr=""):
     fonts = _fonts()
     wj = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC]
     raw = {j: df.iloc[:, j].tolist() for j in wj}
-    fitd = _wrap_fit(data, raw, wj) if wj else data
+    fitd = _wrap_fit(data, raw, wj)
     for ps in ([landscape(A4)] if len(df.columns) <= 14 else []) + [landscape(A3)]:
         fs, wid = _pdf_fit(fitd, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
         if fs >= 6:
             break
     cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
+    _hdr_wrap(cl, rep_, extra)
     if wj:
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, repeatRows=rep_)
@@ -2051,9 +2063,12 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     wj = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC and rowh >= 2 * (auto + 1.5) + 2]    # wrapping columns (rows tall enough)
     dcol = [c for c in d.columns if c in cols]
     raw = {j: d[dcol[j]].tolist() for j in wj}
-    fitd = _wrap_fit(data, raw, wj, int((rowh - 2) / (auto + 1.5))) if wj else data
+    hw_ = rowh >= 2 * (auto + 1.5) + 2                         # tall enough rows: headings wrap
+    fitd = _wrap_fit(data, raw, wj, int((rowh - 2) / (auto + 1.5)), hw_)
     fs, wid = _pdf_fit(fitd, W, H, m, top, fsize if fsize > 0 else auto, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
     cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
+    if hw_ and rowh >= 2 * (fs + 1.5) + 2:
+        _hdr_wrap(cl, rep_, extra)
     if wj and rowh >= 2 * (fs + 1.5) + 2:
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
