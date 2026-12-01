@@ -631,7 +631,7 @@ def doc_pdf(title, hdr, sections, appr=()):
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     b, sty = io.BytesIO(), getSampleStyleSheet()
-    els = [Paragraph(f"<b>{S('company')} - {title}</b>", sty["Title"]), Paragraph(hdr, sty["Normal"]), Spacer(1, 8)]
+    els = [Paragraph(f"<b>{S('company')} - {title}</b>", sty["Title"]), Paragraph(_arp(hdr), sty["Normal"]), Spacer(1, 8)]
     for h, d in sections:
         d = fmt_dates(d)
         data = [[str(c) for c in d.columns]] + [["" if pd.isna(v) else (f"{v:,.2f}" if isinstance(v, float) else str(v))[:34]
@@ -1430,6 +1430,155 @@ def _fonts(family="Helvetica", style="Regular"):
     return reg(want), reg("Bold")
 
 
+# ---------------- Arabic / Urdu text in the PDFs: letters are joined (initial / medial / final forms), the line is put in
+# visual order and a font that has Arabic glyphs (DejaVu Sans - installed through packages.txt) is used for those cells only.
+_AR_RE = re.compile("[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
+_AR_FORMS = {}
+_AR_LIG = {}
+
+
+def _ar_init():
+    if _AR_FORMS:
+        return
+    import unicodedata
+    kinds = {"<isolated>": "iso", "<initial>": "ini", "<medial>": "med", "<final>": "fin"}
+    for cp in list(range(0xFB50, 0xFDFF)) + list(range(0xFE70, 0xFEFF)):
+        ch = chr(cp)
+        dec = unicodedata.decomposition(ch)
+        if not dec.startswith("<"):
+            continue
+        tag, _, rest = dec.partition(" ")
+        k = kinds.get(tag)
+        if not k:
+            continue
+        parts = [chr(int(x, 16)) for x in rest.split()]
+        if len(parts) == 1:
+            _AR_FORMS.setdefault(parts[0], {}).setdefault(k, ch)
+        elif len(parts) == 2 and parts[0] == "\u0644" and parts[1] in "\u0622\u0623\u0625\u0627":                 # lam + alef ligatures
+            _AR_LIG.setdefault(parts[1], {}).setdefault(k, ch)
+    _AR_FORMS.setdefault("\u0640", {}).update({"iso": "\u0640", "ini": "\u0640", "med": "\u0640", "fin": "\u0640"})   # tatweel joins both sides
+
+
+def _ar_shape(s):
+    _ar_init()
+    ch = [c for c in s if not (0x064B <= ord(c) <= 0x065F or ord(c) == 0x0670)]      # drop the small vowel marks
+    out, i, n = [], 0, len(ch)
+    can_next = lambda c: "ini" in _AR_FORMS.get(c, {})          # this letter can join the letter AFTER it
+    can_prev = lambda c: "fin" in _AR_FORMS.get(c, {})          # this letter can join the letter BEFORE it
+    while i < n:
+        c = ch[i]
+        joined_prev = i > 0 and can_next(ch[i - 1]) and (can_prev(c) or (c == "\u0644" and i + 1 < n and ch[i + 1] in _AR_LIG))
+        if c == "\u0644" and i + 1 < n and ch[i + 1] in _AR_LIG:
+            f = _AR_LIG[ch[i + 1]]
+            out.append(f.get("fin" if joined_prev else "iso") or f.get("iso") or c)
+            i += 2
+            continue
+        f = _AR_FORMS.get(c)
+        if not f:
+            out.append(c)
+            i += 1
+            continue
+        joined_next = i + 1 < n and can_next(c) and (can_prev(ch[i + 1]) or (ch[i + 1] == "\u0644"))
+        k = "med" if joined_prev and joined_next else "fin" if joined_prev else "ini" if joined_next else "iso"
+        out.append(f.get(k) or f.get("iso") or c)
+        i += 1
+    return "".join(out)
+
+
+def _ar(s):
+    """Text with Arabic letters -> the string to DRAW left to right (shaped + visual order). Other text is returned unchanged."""
+    s = "" if s is None else str(s)
+    if not _AR_RE.search(s):
+        return s
+    sh = _ar_shape(s)
+    typ = []
+    for c in sh:
+        if _AR_RE.search(c):
+            typ.append("R")
+        elif c.isalnum():
+            typ.append("L")
+        else:
+            typ.append("N")
+    base = next((t for t in typ if t != "N"), "L")
+    for i, t in enumerate(typ):                                  # neutrals take the direction around them, else the base one
+        if t == "N":
+            a = next((typ[j] for j in range(i - 1, -1, -1) if typ[j] != "N"), None)
+            b = next((typ[j] for j in range(i + 1, len(typ)) if typ[j] != "N"), None)
+            typ[i] = a if a == b and a else base
+    runs, cur = [], None
+    for c, t in zip(sh, typ):
+        if cur and cur[0] == t:
+            cur[1].append(c)
+        else:
+            cur = [t, [c]]
+            runs.append(cur)
+    out = [("".join(reversed(r)) if t == "R" else "".join(r)) for t, r in runs]
+    return "".join(reversed(out) if base == "R" else out)
+
+
+@st.cache_resource(show_spinner=False)
+def _arfonts():
+    """(regular, bold) font names with Arabic glyphs, or None when no such font file is installed."""
+    import os
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    idx = _font_index().get("DejaVu Sans")
+    paths = (idx.get("Regular"), idx.get("Bold") or idx.get("Regular")) if idx else (None, None)
+    if not paths[0]:
+        try:
+            import matplotlib
+            d_ = os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf")
+            paths = (os.path.join(d_, "DejaVuSans.ttf"), os.path.join(d_, "DejaVuSans-Bold.ttf"))
+        except Exception:
+            return None
+    try:
+        for nm, pa in zip(("HRM-AR", "HRM-AR-Bold"), paths):
+            if nm not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont(nm, pa))
+        return "HRM-AR", "HRM-AR-Bold"
+    except Exception:
+        return None
+
+
+def _afont(txt, fn):
+    """The font to draw txt (already shaped) with: Arabic text gets the Arabic font, in bold when fn is bold."""
+    if txt and _AR_RE.search(txt):
+        a = _arfonts()
+        if a:
+            return a[1] if "Bold" in fn else a[0]
+    return fn
+
+
+def _arp(s):
+    """Paragraph-safe markup for text that may contain Arabic."""
+    t = _ar(s)
+    e = html.escape(t)
+    a = _arfonts()
+    return f'<font name="{a[0]}">{e}</font>' if (a and _AR_RE.search(t)) else e
+
+
+def _astyle(cl, rep_, istot):
+    """FONTNAME commands for the table cells that hold Arabic text."""
+    cmds = []
+    for r, row in enumerate(cl):
+        for c_, v in enumerate(row):
+            if isinstance(v, str) and _AR_RE.search(v):
+                cmds.append(("FONTNAME", (c_, r), (c_, r), _afont(v, "Bold" if (r < rep_ or (istot and r == len(cl) - 1)) else "Regular")))
+    return cmds
+
+
+def _cstr(c, x, y, txt, fn, sz, how="l"):
+    """drawString / drawCentredString / drawRightString that understands Arabic."""
+    t = _ar(txt)
+    c.setFont(_afont(t, fn), sz)
+    {"l": c.drawString, "c": c.drawCentredString, "r": c.drawRightString}[how](x, y, t)
+
+
+def _sw(txt, fn, sz):
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    return stringWidth(txt, _afont(txt, fn), sz)
+
+
 def approvers(hdr, df):
     """[(kofil, approved-by name)] for the kofil(s) of this document."""
     names = list(getattr(hdr, "sponsors", []) or [])
@@ -1466,17 +1615,15 @@ def _sign_block(width, appr):
             ins = 45                                   # both blocks sit a little in from the page edges
 
             def block(cx, label, name):                # the label is centred over the name, whatever its length
-                c.setFont("Helvetica", 8)
-                c.drawCentredString(cx, h - 9, label)
-                c.setFont("Helvetica-Bold", 11)
-                c.drawCentredString(cx, h - 24, name)
+                _cstr(c, cx, h - 9, label, "Helvetica", 8, "c")
+                _cstr(c, cx, h - 24, name, "Helvetica-Bold", 11, "c")
             lab = "Prepared by"
-            w1 = max(stringWidth(lab, "Helvetica", 8), stringWidth(prep, "Helvetica-Bold", 11))
+            w1 = max(_sw(lab, "Helvetica", 8), _sw(_ar(prep), "Helvetica-Bold", 11))
             block(ins + w1 / 2, lab, prep)
             x = self.width - ins                       # right edge of the first 'Approved by' block
             for spn_, name in appr:
                 lab = "Approved by" + (f"  ({spn_})" if len(appr) > 1 else "")
-                w2 = max(stringWidth(lab, "Helvetica", 8), stringWidth(name, "Helvetica-Bold", 11))
+                w2 = max(_sw(lab, "Helvetica", 8), _sw(_ar(name), "Helvetica-Bold", 11))
                 block(x - w2 / 2, lab, name)
                 x -= max(w2, 120) + 70
     return _Sign()
@@ -1570,7 +1717,7 @@ def _pdf_fit(data, W, H, m, top, fs_max=8.0, check_h=True, bottom=None, fonts=("
     n, availw = len(data[0]), W - 2 * m - 2
     availh = H - (m if bottom is None else bottom) - top
     bold = lambda j: j == 0 or (bold_last and j == len(data) - 1)
-    base = [max(stringWidth(r_[i], fonts[1] if bold(j) else fonts[0], 1) for j, r_ in enumerate(data)) for i in range(n)]
+    base = [max(_sw(r_[i], fonts[1] if bold(j) else fonts[0], 1) for j, r_ in enumerate(data)) for i in range(n)]
     fs = fs_max
     while not fixed and fs > 4:
         if sum(b * fs + 5 for b in base) <= availw and (not check_h or (fs * 1.15 + 3) * len(data) <= availh):
@@ -1588,7 +1735,7 @@ def _pdf_clip(data, wid, fs, fonts=("Helvetica", "Helvetica-Bold"), bold_last=Fa
     for j, row in enumerate(data):
         fn, new = fonts[1] if (j == 0 or (bold_last and j == len(data) - 1)) else fonts[0], []
         for t_, w in zip(row, wid):
-            while len(t_) > 1 and stringWidth(t_, fn, fs) > w - 3:
+            while len(t_) > 1 and _sw(t_, fn, fs) > w - 3:
                 t_ = t_[:-3] + ".." if len(t_) > 3 else t_[:-1]
             new.append(t_)
         out.append(new)
@@ -1669,7 +1816,7 @@ def _pay_groups(cl, tot_row, fonts, wid=None, fs=7):
 
 def _pdf_data(df, cap=40):
     fmt = lambda v: "" if pd.isna(v) else (f"{v:,.2f}" if isinstance(v, float) else str(v))
-    return [[str(c) for c in df.columns]] + [[fmt(v)[:cap] for v in row] for row in df.itertuples(index=False)]
+    return [[_ar(str(c)) for c in df.columns]] + [[_ar(fmt(v)[:cap]) for v in row] for row in df.itertuples(index=False)]
 
 
 _RED_COLS = ("Net", "Bank", "Cash")      # more than 1 absent day: these amounts are red + bold
@@ -1721,20 +1868,27 @@ def df_pdf(df, title, hdr=""):
     off = lg[2] + 4 if lg else 0
     fonts = _fonts()
     for ps in ([landscape(A4)] if len(df.columns) <= 14 else []) + [landscape(A3)]:
-        fs, wid = _pdf_fit(data, ps[0], ps[1], m, 88 + off, bottom=bottom, fonts=fonts, bold_last=istot)
+        fs, wid = _pdf_fit(data, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
         if fs >= 6:
             break
     cl, extra, rep_ = _pay_groups(_pdf_clip(data, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
     t = Table(cl, colWidths=wid, repeatRows=rep_)
-    t.setStyle(TableStyle(_pdf_style(fs, istot, 1.5, fonts) + extra + _red_pdf(df, data, rep_, fonts)))
+    t.setStyle(TableStyle(_pdf_style(fs, istot, 1.5, fonts) + extra + _red_pdf(df, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     sty = getSampleStyleSheet()
     sm = ParagraphStyle("sm", parent=sty["Normal"], fontSize=8, leading=10)
+    ctr = ParagraphStyle("ctr", parent=sty["Normal"], fontName="Helvetica-Bold", fontSize=11, leading=14, alignment=1)
     foot = lambda c, d: _draw_logo(c, ps[0], ps[1], m, lg)
     from reportlab.platypus import NextPageTemplate
+    if hasattr(hdr, "kofil"):      # company name and Sponsor / Kofil centred under the title, the other filters on the left
+        head_ = [Paragraph(f"<b>{_arp(hdr.co)}</b>", ParagraphStyle("hc", parent=ctr, fontSize=12.5, leading=15)),
+                 Paragraph(f"<b>Sponsor / Kofil: {_arp(hdr.kofil)}</b>", ctr)]
+        head_ += [Spacer(1, 3)] + [Paragraph(_arp(x), sm) for x in getattr(hdr, "left", [])]
+    else:
+        head_ = [Paragraph(_arp(str(hdr)), sm)]
     b = io.BytesIO()
     _doc2(b, ps, m, m + 4, m + off, foot).build([NextPageTemplate("later"),
         Paragraph(f"<b>{S('company')} - {title}</b>", ParagraphStyle("h", parent=sty["Title"], fontSize=14, leading=16, spaceAfter=2)),
-        Paragraph(str(hdr), sm), Paragraph(f"Printed {dmy(today())}  |  {len(df) - (1 if istot else 0)} rows", sm),
+        *head_, Paragraph(f"Printed {dmy(today())}  |  {len(df) - (1 if istot else 0)} rows", sm),
         Spacer(1, 4), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
     return b.getvalue()
 
@@ -1767,7 +1921,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     fs, wid = _pdf_fit(data, W, H, m, top, fsize if fsize > 0 else auto, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
     cl, extra, rep_ = _pay_groups(_pdf_clip(data, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
-    t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _red_pdf(d, data, rep_, fonts)))
+    t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _red_pdf(d, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     lines = [(getattr(hdr, "co", "All"), "Helvetica-Bold", 17), (f"Sponsor / Kofil: {getattr(hdr, 'kofil', 'All')}", "Helvetica-Bold", 12),
              (getattr(hdr, "month", ""), "Helvetica-Bold", 11)]
 
@@ -1776,16 +1930,14 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
         _draw_logo(c, W, H, m, lg)
         y = H - 26 - off + up
         for txt, fn, sz in lines:
-            while sz > 7 and stringWidth(txt, fn, sz) > W - 360:
+            while sz > 7 and _sw(_ar(txt), fn, sz) > W - 360:
                 sz -= 0.5
-            c.setFont(fn, sz)
-            c.drawCentredString(W / 2, y, txt)
+            _cstr(c, W / 2, y, txt, fn, sz, "c")
             y -= sz + 5
-        c.setFont("Helvetica", 8)
         for i, ln in enumerate(getattr(hdr, "left", [str(hdr)])):
-            c.drawString(m, H - 20 - off - i * 10, ln)
-        c.drawRightString(W - m, H - 20 - off, f"{S('company')} - {title}")
-        c.drawRightString(W - m, H - 30 - off, f"Page {doc.page}   |   Printed {dmy(today())}")
+            _cstr(c, m, H - 20 - off - i * 10, ln, "Helvetica", 8)
+        _cstr(c, W - m, H - 20 - off, f"{S('company')} - {title}", "Helvetica", 8, "r")
+        _cstr(c, W - m, H - 30 - off, f"Page {doc.page}   |   Printed {dmy(today())}", "Helvetica", 8, "r")
         c.restoreState()
 
     b = io.BytesIO()
@@ -2091,7 +2243,7 @@ def kofil_pdf(d, hdr):
     sty = getSampleStyleSheet()
     sm = ParagraphStyle("ksm", parent=sty["Normal"], fontSize=8, leading=10)
     nm = ParagraphStyle("kn", parent=sty["Normal"], fontName=fonts[0], fontSize=8.5, leading=10.5)
-    cell = lambda v, c: Paragraph(html.escape(_kfmt(v, c)), nm) if c == "Sponsor Name" else _kfmt(v, c)
+    cell = lambda v, c: Paragraph(_arp(_kfmt(v, c)), nm) if c == "Sponsor Name" else _kfmt(v, c)
     sub = ["COM.\nPERSON", "CASH", "BANK", "COM. SUB\nTOTAL", "OUT\nPERSON", "CASH", "BANK", "OUT SUB\nTOTAL"]
     data = [["SL.\nNO", "SPONSOR NAME", "COMPANY LABOUR SALARY", "", "", "", "OUT LABOUR SALARY", "", "", "", "TOTAL\nSALARY"],
             ["", ""] + sub + [""]]
@@ -2124,10 +2276,9 @@ def kofil_pdf(d, hdr):
     def foot(c, dd):
         _draw_logo(c, ps[0], ps[1], m, lg)
         c.saveState()
-        c.setFont(fonts[0], 6.5)
         c.setFillColor(colors.HexColor("#333333"))
         for k_, ln in enumerate(info):
-            c.drawString(m, ps[1] - m - off - gap - 9 - 9 * k_, ln)
+            _cstr(c, m, ps[1] - m - off - gap - 9 - 9 * k_, ln, fonts[0], 6.5)
         c.setFont(fonts[0], 7.5)
         c.setFillColor(colors.HexColor("#555555"))
         c.drawString(m, 8, f"Printed {dmy(today())}  |  {len(d) - 1} rows")
@@ -2138,11 +2289,11 @@ def kofil_pdf(d, hdr):
     first_top = m + 4                                        # the title block starts level with the logo
     need = m + off + gap + 9 + 9 * len(info)                 # the filter lines under the logo must stay clear of the table
     _doc2(b, ps, m, first_top, m + off + gap, foot).build([NextPageTemplate("later"),
-        Paragraph(f"<b>{html.escape(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
+        Paragraph(f"<b>{_arp(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
                                                                         textColor=colors.HexColor(_KT), spaceAfter=0)),
         Paragraph(f"<b>{_KSUB}</b>", ParagraphStyle("ks", parent=sty["Normal"], fontName=fonts[1], fontSize=12, leading=15, alignment=1,
                                                       textColor=colors.HexColor("#1F3B4D"), spaceAfter=1)),
-        Paragraph(f"<b>{html.escape(_kmonth(hdr))}</b>", ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
+        Paragraph(f"<b>{_arp(_kmonth(hdr))}</b>", ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
                                                                          alignment=1, textColor=colors.HexColor("#595959"), spaceAfter=6)),
         Spacer(1, 4 + max(0, need + 4 - (first_top + 64))), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
     return b.getvalue()
