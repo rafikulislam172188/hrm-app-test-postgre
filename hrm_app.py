@@ -1893,7 +1893,7 @@ def _doc2(b, ps, m, first_top, later_top, cb, bottom=None):
     return doc
 
 
-_WRAPC = ("W.Place", "Sponsor")      # columns whose text wraps onto several lines (W.Place; Sponsor: English first, Arabic below)
+_WRAPC = ()      # body columns that wrap onto several lines (off: W.Place / Sponsor stay on one line; add "W.Place" or "Sponsor" to turn on)
 
 
 def _sp_split(t):
@@ -1939,6 +1939,13 @@ def _wrap_fit(data, raw, wj, cap=9, hw=True):
     return fitd
 
 
+def _nat_w(data, fs, fonts, bold_last=False):
+    """Total width every column needs at font size fs (no squeezing)."""
+    n = len(data[0])
+    bold = lambda j: j == 0 or (bold_last and j == len(data) - 1)
+    return sum(max(_sw(r_[i], fonts[1] if bold(j) else fonts[0], 1) for j, r_ in enumerate(data)) * fs + 5 for i in range(n))
+
+
 def _wrap_back(c0, data, wj):
     """The real column names back into the heading row (the sample text only decided the width)."""
     c0[0] = list(data[0])
@@ -1982,15 +1989,22 @@ def df_pdf(df, title, hdr=""):
     lg = _logo()
     off = lg[2] + 4 if lg else 0
     fonts = _fonts()
-    wj = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC]
-    raw = {j: df.iloc[:, j].tolist() for j in wj}
-    fitd = _wrap_fit(data, raw, wj)
+    wj0 = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC]
+    raw = {j: df.iloc[:, j].tolist() for j in wj0}
+    fitw = _wrap_fit(data, raw, wj0)                   # headings / Sponsor / W.Place wrap - used only when the table is too wide otherwise
     for ps in ([landscape(A4)] if len(df.columns) <= 14 else []) + [landscape(A3)]:
-        fs, wid = _pdf_fit(fitd, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
+        wrapped = False
+        fs, wid = _pdf_fit(data, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
+        if fs < 8.0:
+            f2, w2 = _pdf_fit(fitw, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
+            if f2 > fs + 0.01:
+                fs, wid, wrapped = f2, w2, True
         if fs >= 6:
             break
+    fitd, wj = (fitw, wj0) if wrapped else (data, [])
     cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
-    _hdr_wrap(cl, rep_, extra)
+    if wrapped:
+        _hdr_wrap(cl, rep_, extra)
     if wj:
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, repeatRows=rep_)
@@ -2060,14 +2074,26 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     if fit:
         rowh = max(8, min(rowh, (H - top - bottom) / len(data)))
     auto = min(11.0, max(4.5, rowh * 0.5))
-    wj = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC and rowh >= 2 * (auto + 1.5) + 2]    # wrapping columns (rows tall enough)
+    hw_ = rowh >= 2 * (auto + 1.5) + 2                         # rows tall enough for two lines
+    wj0 = [i for i, h_ in enumerate(data[0]) if h_ in _WRAPC] if hw_ else []
     dcol = [c for c in d.columns if c in cols]
-    raw = {j: d[dcol[j]].tolist() for j in wj}
-    hw_ = rowh >= 2 * (auto + 1.5) + 2                         # tall enough rows: headings wrap
-    fitd = _wrap_fit(data, raw, wj, int((rowh - 2) / (auto + 1.5)), hw_)
-    fs, wid = _pdf_fit(fitd, W, H, m, top, fsize if fsize > 0 else auto, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
+    raw = {j: d[dcol[j]].tolist() for j in wj0}
+    fmax = fsize if fsize > 0 else auto
+    fs, wid = _pdf_fit(data, W, H, m, top, fmax, check_h=False, fonts=fonts, fixed=fsize > 0, bold_last=istot)
+    wrapped = False
+    if hw_:                                                    # headings / Sponsor / W.Place wrap only when the table is too wide otherwise
+        fitw = _wrap_fit(data, raw, wj0, int((rowh - 2) / (auto + 1.5)), True)
+        if fsize > 0:
+            wrapped = _nat_w(data, fsize, fonts, istot) > W - 2 * m - 2
+            if wrapped:
+                fs, wid = _pdf_fit(fitw, W, H, m, top, fmax, check_h=False, fonts=fonts, fixed=True, bold_last=istot)
+        elif fs < fmax - 0.01:
+            f2, w2 = _pdf_fit(fitw, W, H, m, top, fmax, check_h=False, fonts=fonts, fixed=False, bold_last=istot)
+            if f2 > fs + 0.01:
+                fs, wid, wrapped = f2, w2, True
+    fitd, wj = (fitw, wj0) if wrapped else (data, [])
     cl, extra, rep_ = _pay_groups(_wrap_back(_pdf_clip(fitd, wid, fs, fonts, istot), data, wj), data[-1] if istot else None, fonts, wid, fs)
-    if hw_ and rowh >= 2 * (fs + 1.5) + 2:
+    if wrapped and rowh >= 2 * (fs + 1.5) + 2:
         _hdr_wrap(cl, rep_, extra)
     if wj and rowh >= 2 * (fs + 1.5) + 2:
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
