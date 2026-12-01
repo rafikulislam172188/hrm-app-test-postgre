@@ -8,9 +8,9 @@ import pandas as pd
 import streamlit as st
 
 DB = "hrm.db"
-CODE = {"Present": "P", "Absent": "A", "Leave": "L", "Off": "O"}
+CODE = {"Present": "P", "Absent": "A", "Leave": "L", "Return": "R", "Off": "O"}
 REV = {v: k for k, v in CODE.items()}
-LBL = {"P": "🟢 P", "A": "🔴 A", "L": "🟡 L", "O": "⚪ O"}
+LBL = {"P": "🟢 P", "A": "🔴 A", "L": "🟡 L", "R": "🔵 R", "O": "⚪ O"}
 
 
 def _dmy(fn):
@@ -725,9 +725,9 @@ def bulk_rows(orig, ed, days, labs, ex_keys, tr, e, rewrite_p=False):
 
 def _selcol():
     try:
-        return st.column_config.SelectboxColumn(options=["", "P", "A", "L", "O"], width="small")
+        return st.column_config.SelectboxColumn(options=["", "P", "A", "L", "R", "O"], width="small")
     except TypeError:
-        return st.column_config.SelectboxColumn(options=["", "P", "A", "L", "O"])
+        return st.column_config.SelectboxColumn(options=["", "P", "A", "L", "R", "O"])
 
 
 SCHEMA_VERSION = "2026-11-30d"   # change this whenever tables/settings change
@@ -1032,6 +1032,8 @@ def snap_all(ym, sec=(), lt=(), pt=(), spn=(), co=(), qs=""):
     if d.empty:
         return None
     df = pd.DataFrame([json.loads(x) for x in d["data"]])
+    if "Return" not in df.columns:                       # months frozen before the Return column existed
+        df.insert(list(df.columns).index("Leave") + 1 if "Leave" in df.columns else len(df.columns), "Return", 0)
     for col, v in (("Section", sec), ("Labour", lt), ("Pay", pt), ("Sponsor", spn), ("Company", co)):
         if v and col in df:
             df = df[df[col].isin(v)]
@@ -1858,7 +1860,7 @@ def _tlook(cl, rep_, istot, fs, fonts):
 PAY_GROUPS = [
     ("Employee Details", ["Code", "Name", "Join Date", "Iqama ID", "Passport No", "Company", "Section", "Sponsor", "Labour", "Pay",
                           "Mode", "Monthly Basic", "Hr Rate", "OT Rate"]),
-    ("Attendance Details", ["Days", "Leave", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]),
+    ("Attendance Details", ["Days", "Leave", "Return", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]),
     ("Salary Details", ["Basic", "Food", "Sp. Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex Days", "Ex.hrs Pay",
                         "Bonus", "Advance", "Ab. Ded", "Deduction", "Net", "Net Amt."]),
     ("Remarks", ["Bank", "Cash", "Empl. Signature", "Emp. Finger", "W.Place"])]
@@ -2619,11 +2621,11 @@ def kofil_show(d, hdr, uid=""):
 
 
 PCOLS = ["Code", "Name", "Join Date", "Iqama ID", "Passport No", "Company", "Section", "Sponsor", "Labour", "Pay", "Mode",
-         "Monthly Basic Rate", "Hr Rate", "OT Rate", "Days", "Leave", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs",
+         "Monthly Basic Rate", "Hr Rate", "OT Rate", "Days", "Leave", "Return", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs",
          "Hol Hrs", "Total Hrs", "Basic", "Food", "Special Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex Days",
          "Ex.hrs Pay", "Allowances", "Bonus", "Advance", "Absent Ded", "Deduction", "Net", "Bank", "Cash", "Invoice", "W.Place"]
 PVIEW = [c for c in PCOLS if c not in ("Invoice", "W.Place", "Allowances")]
-SUMC = ["Days", "Leave", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs", "Basic", "Food",
+SUMC = ["Days", "Leave", "Return", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs", "Basic", "Food",
         "Special Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex Days", "Ex.hrs Pay", "Allowances", "Bonus",
         "Advance", "Absent Ded", "Deduction", "Net", "Bank", "Cash", "Invoice"]
 
@@ -2801,16 +2803,16 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                 mlast[mth] = max(x[0] for x in mr)
                 span = sum(not nonwork(da + timedelta(k)) for k in range((db - da).days + 1))
                 nk = [x for x in mr if not nwf(x)]
-                gap[mth] = max(span - sum(1 for x in nk if x[1] in ("Present", "Leave", "Absent", "Off")), 0)
+                gap[mth] = max(span - sum(1 for x in nk if x[1] in ("Present", "Leave", "Return", "Absent", "Off")), 0)
                 if wmap:   # a working day marked anywhere (another company, another pay period) is not a gap
                     gap[mth] = sum(1 for k in range((db - da).days + 1) if not nonwork(da + timedelta(k)) and (da + timedelta(k)).isoformat() not in marked_any)
-                pall[mth] = sum(1 for x in nk if x[1] in ("Present", "Leave"))
-                if not wmap and lo >= D1 and hi <= D2 and sum(1 for x in nk if x[1] == "Present") >= wd0:
+                pall[mth] = sum(1 for x in nk if x[1] in ("Present", "Leave", "Return"))
+                if not wmap and lo >= D1 and hi <= D2 and sum(1 for x in nk if x[1] in ("Present", "Leave", "Return")) >= wd0:      # leave / return days count for the bonus
                     full.add(mth)
             if wmap:   # moved between companies: bonus if every working day is Present and the days together cover his own company's period
                 w_ = wmap.get(max(R, key=lambda x: x[0])[4], wmap.get(None))   # the LAST workplace's pay period
                 nk_ = [x for x in R if not nwf(x)]
-                if w_ and nk_ and all(x[1] == "Present" for x in nk_) and not any(gap.values()) and \
+                if w_ and nk_ and all(x[1] in ("Present", "Leave", "Return") for x in nk_) and not any(gap.values()) and \
                         (date.fromisoformat(max(x[0] for x in R)) - date.fromisoformat(min(x[0] for x in R))).days + 1 >= (date.fromisoformat(w_[1]) - date.fromisoformat(w_[0])).days + 1:
                     full = {x[9] for x in R}
         groups = {}
@@ -2846,7 +2848,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                     rate_m = rt(mlast[mth], base_r)
                     otr = otr_show = ot_base if ot_base > 0 else rate_m / wdm / std * otm
                     p_ = [x for x in gm if x[1] == "Present" and not nwf(x)]
-                    l_ = [x for x in gm if x[1] == "Leave" and not nwf(x)]
+                    l_ = [x for x in gm if x[1] in ("Leave", "Return") and not nwf(x)]
                     w_ = [x for x in gm if x[1] == "Present" and x[7] and x[8] is None]
                     h_ = [x for x in gm if x[1] == "Present" and x[8] is not None]
                     paid = len(p_) + len(l_)
@@ -2876,7 +2878,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                         ds = dd.isoformat()
                         x = rows_.get(ds)
                         if x is not None:
-                            if nwf(x) or x[1] in ("Present", "Leave"):
+                            if nwf(x) or x[1] in ("Present", "Leave", "Return"):
                                 paid_d.append(ds)
                             elif x[1] == "Off":
                                 nw_d += 1
@@ -2907,12 +2909,13 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                         has_a = hv_m == "Amount" and hv_a > 0
                         pay_ = False if bn_ == "No" else True if bn_ == "Yes" else False if hv_m == "No bonus" else True if has_a else c_bn != "No"
                         if pay_:
-                            bonus += (hv_a if has_a else rate_m / nd) * ((len(paid_d) / nd) if wmap else (len(p_) / wdm))
+                            bonus += (hv_a if has_a else rate_m / nd) * ((len(paid_d) / nd) if wmap else ((len(p_) + len(l_)) / wdm))
             else:
                 oe = otr_show = ot_base if ot_base > 0 else base_r
                 basic, ot_pay, wk_pay = reg_h * base_r, (ot_h * oe if ot_on else 0.0), (wk_h * oe if ot_on else 0.0)
                 hol_pay = sum((x[2] + x[3]) * (x[8] if x[8] > 0 else oe) for x in hold) if ot_on else 0.0
-            add = sum(a_ for k_, a_ in ad if k_ not in ("Advance", "Deduction")) if first else 0
+            add = sum(a_ for k_, a_ in ad if k_ not in ("Advance", "Deduction", "Other Allowance", "Allowance")) if first else 0
+            oth += sum(a_ for k_, a_ in ad if k_ in ("Other Allowance", "Allowance")) if first else 0      # shows in the Other Allow column of the sheet
             adv = sum(a_ for k_, a_ in ad if k_ == "Advance") if first else 0
             ded = sum(a_ for k_, a_ in ad if k_ == "Deduction") if first else 0
             first = False
@@ -2925,7 +2928,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                           "Passport No": r.passport_no or "", "Company": nm(cn, cid), "Section": nm(sn, sid),
                           "Sponsor": nm(kn, kid), "Labour": r.labour_type, "Pay": r.pay_type, "Mode": r.pay_mode,
                           "Monthly Basic Rate": rt(d2, base_r) if monthly else 0, "Hr Rate": 0 if monthly else base_r,
-                          "OT Rate": (otr_show if ot_on else 0.0), "Days": len(pres), "Leave": sum(1 for x in g if x[1] == "Leave"),
+                          "OT Rate": (otr_show if ot_on else 0.0), "Days": len(pres), "Leave": sum(1 for x in g if x[1] == "Leave"), "Return": sum(1 for x in g if x[1] == "Return"),
                           "Absent": days_ab, "No Work": days_nw, "Normal Hrs": reg_h, "OT Hrs": ot_h, "Wknd Hrs": wk_h,
                           "Hol Hrs": hol_h, "Total Hrs": tot_h, "Basic": basic, "Food": food, "Special Allow": spa,
                           "Other Allow": oth, "OT Pay": ot_pay, "Wknd OT": wk_pay, "Hol Pay": hol_pay, "Ex Days": ex_days,
@@ -3213,6 +3216,7 @@ if page == "Dashboard":
         WHERE a.day=? AND e.active=1 ORDER BY a.id DESC""", (t,))
     n = len(e)
     pr, ab, lv = (int((a.status == x).sum()) for x in ("Present", "Absent", "Leave"))
+    lv += int((a.status == "Return").sum())
     nm = max(n - pr - ab - lv, 0)
 
     def donut(parts, center, label):
@@ -3738,7 +3742,7 @@ elif page == "Attendance":
                                            "Company": st.column_config.SelectboxColumn(options=[""] + cl),
                                            "Section": st.column_config.SelectboxColumn(options=[""] + sl),
                                            "Status": st.column_config.SelectboxColumn(options=list(LBL.values()),
-                                                                                      help="P=Present, A=Absent, L=Leave, O=No work"),
+                                                                                      help="P=Present, A=Absent, L=Leave, R=Return (paid like leave), O=No work"),
                                            "Normal Hrs": st.column_config.NumberColumn(min_value=0.0, max_value=24.0, step=0.5),
                                            "OT Hrs": st.column_config.NumberColumn(min_value=0.0, max_value=16.0, step=0.5)})
         if len(ed):
@@ -3746,13 +3750,13 @@ elif page == "Attendance":
             isp = sc == "P"
             nh_, oh_ = ed["Normal Hrs"].where(isp, 0.0), ed["OT Hrs"].where(isp, 0.0)
             tbl(pd.DataFrame([{"TOTAL": f"TOTAL ({len(ed)} staff)", "P": int(isp.sum()), "A": int((sc == "A").sum()),
-                                        "L": int((sc == "L").sum()), "O": int((sc == "O").sum()),
+                                        "L": int((sc == "L").sum()), "R": int((sc == "R").sum()), "O": int((sc == "O").sum()),
                                         "Normal Hrs": round(nh_.sum(), 2), "OT Hrs": round(oh_.sum(), 2),
                                         "Total Hrs": round((nh_ + oh_).sum(), 2)}]), False)
             sheet = sign(ed.drop(columns=["id"]).assign(Status=sc, **{"Normal Hrs": nh_, "OT Hrs": oh_, "Total Hrs": nh_ + oh_}))
             st.session_state["_monlab"] = f"Attendance date: {day.strftime('%d/%m/%Y')}"
             download(sheet, f"attendance_{day}", hdr_of(str(day), str(day), eff(fsec, sl), (), (), eff(fspn, kl), eff(fco, cl)), "att")
-        st.caption("🟢 P = Present (paid), 🟡 L = Leave (paid), 🔴 A = Absent (basic / days-of-month cut twice: from basic + penalty), ⚪ O = No work (that day's basic is not paid; no penalty, food kept). "
+        st.caption("🟢 P = Present (paid), 🟡 L = Leave (paid), 🔵 R = Return (paid like leave, counts for the bonus), 🔴 A = Absent (basic / days-of-month cut twice: from basic + penalty), ⚪ O = No work (that day's basic is not paid; no penalty, food kept). "
                    "'Set status for ALL' fills every row with the chosen status - then change single rows if needed. "
                    "Normal / OT hours are pre-filled from Settings (default 10 + 2). Total Hrs updates after Save. "
                    "Weekend day: no work = no pay, work = all hours paid as OT.")
@@ -3787,7 +3791,7 @@ elif page == "Bulk Attendance":
         fspn = msel("Sponsor / Kofil *", kl, "bk_spn", False, "Select (required)")
     with c[5]:
         st.markdown('<span class="cb cb-st"></span>', unsafe_allow_html=True)
-        bpick = st.selectbox("Set status for ALL", ["—", "P", "A", "L", "O"], key="bk_st",
+        bpick = st.selectbox("Set status for ALL", ["—", "P", "A", "L", "R", "O"], key="bk_st",
                              help="Fills every cell in the grid with this status (Fridays / holidays too - those who work then are paid by the weekend / holiday rules). "
                                   "Then change single cells if needed.")
     with c[6]:
@@ -3887,7 +3891,7 @@ elif page == "Adjustments":
     with st.form("adj"):
         c = st.columns(5)
         x = c[0].selectbox("Employee", e.code + " - " + e["name"])
-        k = c[1].selectbox("Type", ["Advance", "Deduction", "Bonus", "Allowance", "Supervisor/Operator", "Foundation Day", "Skill/Villa", "Extra", "Eid Bonus"])
+        k = c[1].selectbox("Type", ["Advance", "Deduction", "Bonus", "Other Allowance", "Allowance", "Supervisor/Operator", "Foundation Day", "Skill/Villa", "Extra", "Eid Bonus"])
         am = c[2].number_input("Amount", 0.0)
         dy = c[3].date_input("Date", today())
         nt = c[4].text_input("Note")
@@ -4207,7 +4211,7 @@ elif page == "Reports":
                 ix = ["code", "name", "iqama_id", "passport_no", "pay_type", "company", "section"]
                 grid = df.pivot_table(index=ix, columns="d", values="c", aggfunc="first").fillna("")
                 tot = df.groupby(ix).agg(P=("c", lambda x: (x == "P").sum()), A=("c", lambda x: (x == "A").sum()),
-                                         L=("c", lambda x: (x == "L").sum()), No_Work=("c", lambda x: (x == "O").sum()), Normal_Hrs=("nh", "sum"), OT_Hrs=("oh", "sum"))
+                                         L=("c", lambda x: (x == "L").sum()), R=("c", lambda x: (x == "R").sum()), No_Work=("c", lambda x: (x == "O").sum()), Normal_Hrs=("nh", "sum"), OT_Hrs=("oh", "sum"))
                 tot["Total_Hrs"] = tot.Normal_Hrs + tot.OT_Hrs
                 tot["OT_Rate"] = [rt[i[0]] for i in tot.index]
                 tot["OT_Amount"] = (tot.OT_Hrs * tot.OT_Rate).round(2)
@@ -4218,7 +4222,7 @@ elif page == "Reports":
             df = q("""SELECT e.code, e.name, COALESCE(e.id_no,'') AS iqama_id, COALESCE(e.passport_no,'') AS passport_no,
                 COALESCE(c.name,c0.name,'-') AS company, COALESCE(d.name,d0.name,'-') AS section, COALESCE(s.name,'-') AS sponsor,
                 e.labour_type, e.pay_type, MIN(a.day) AS from_day, MAX(a.day) AS to_day, SUM(CASE WHEN a.status='Present' THEN 1 ELSE 0 END) AS days_present,
-                SUM(CASE WHEN a.status='Leave' THEN 1 ELSE 0 END) AS days_leave, SUM(CASE WHEN a.status='Absent' THEN 1 ELSE 0 END) AS days_absent, SUM(CASE WHEN a.status='Off' THEN 1 ELSE 0 END) AS days_no_work,
+                SUM(CASE WHEN a.status='Leave' THEN 1 ELSE 0 END) AS days_leave, SUM(CASE WHEN a.status='Return' THEN 1 ELSE 0 END) AS days_return, SUM(CASE WHEN a.status='Absent' THEN 1 ELSE 0 END) AS days_absent, SUM(CASE WHEN a.status='Off' THEN 1 ELSE 0 END) AS days_no_work,
                 SUM(COALESCE(a.hours,0)) AS normal_hrs, SUM(COALESCE(a.ot_hours,0)) AS ot_hrs
                 FROM attendance a JOIN employees e ON e.id=a.emp_id """ + J + " GROUP BY e.id, 5, 6, 7 ORDER BY e.code, from_day", (d1, d2))
             df = apply_f(df, *f[2:])
@@ -4245,7 +4249,7 @@ elif page == "Reports":
             nocard_warn()
             if kind == "Attendance summary":
                 df = sign(p[["Code", "Name", "Iqama ID", "Passport No", "Company", "Section", "Sponsor", "Labour", "Pay", "Days",
-                             "Leave", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]])
+                             "Leave", "Return", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]])
             elif kind == "Payroll sheet":
                 df = view_pay(p)
             elif kind == "Hours (hourly basis)":
@@ -4747,7 +4751,7 @@ if (_CAN_E or _CAN_D) and page in ("Commission", "Settings", "Employees", "Trans
             JOIN employees e ON e.id=a.emp_id LEFT JOIN companies c ON c.id=COALESCE(a.company_id,e.company_id)
             LEFT JOIN departments d ON d.id=COALESCE(a.dept_id,e.dept_id) LEFT JOIN sponsors s ON s.id=COALESCE(a.sponsor_id,e.sponsor_id)
             WHERE a.day BETWEEN ? AND ? ORDER BY a.day DESC, e.code""", (a1, a2),
-               edit=["status", "hours", "ot_hours"], selects={"status": ["Present", "Absent", "Leave", "Off"]},
+               edit=["status", "hours", "ot_hours"], selects={"status": ["Present", "Absent", "Leave", "Return", "Off"]},
                key="att", flt="xatt", cols=cc[2:], post=att_post)
 
     elif page == "Leave":
