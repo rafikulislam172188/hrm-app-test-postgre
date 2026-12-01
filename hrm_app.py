@@ -1242,12 +1242,49 @@ def _pay_html(d):
         st.markdown(page, unsafe_allow_html=True)
 
 
+def _plain_html(d):
+    """Any other table as the same kind of HTML table as the salary sheet: header colours, TOTAL row, pink row highlight under the mouse."""
+    hb, hf, tb, tf = S("pdf_head_bg"), S("pdf_head_fg"), S("pdf_tot_bg"), S("pdf_tot_fg")
+    th = f"background:{hb};color:{hf};border:1px solid {hf};padding:3px 6px;text-align:center;font-weight:800;position:sticky;top:0;white-space:nowrap"
+    head = "".join(f'<th style="{th}">{html.escape(str(c))}</th>' for c in d.columns)
+    rows = []
+    for r in d.itertuples(index=False):
+        vals = list(r)
+        tot = any(str(v).startswith("TOTAL") for v in vals)
+        tds = []
+        for v in vals:
+            vv = v.item() if hasattr(v, "item") and not isinstance(v, str) else v
+            if vv is None or (isinstance(vv, float) and vv != vv):
+                tds.append("<td></td>")
+            elif isinstance(vv, float):
+                tds.append(f'<td class="r">{vv:,.2f}</td>')
+            elif isinstance(vv, int) and not isinstance(vv, bool):
+                tds.append(f'<td class="r">{vv}</td>')
+            else:
+                tds.append(f"<td>{html.escape(str(vv))}</td>")
+        rows.append(f'<tr class="t">{"".join(tds)}</tr>' if tot else f'<tr>{"".join(tds)}</tr>')
+    css = (f'<style>.pt td{{border:1px solid #d0d7d3;padding:2px 6px;white-space:nowrap}}.pt td.r{{text-align:right}}'
+           f'.pt tr.t td{{background:{tb};color:{tf};font-weight:800;border-top:1px solid {hf};border-bottom:1px solid {hf}}}</style>')
+    page = (css + f'<div style="overflow:auto;max-height:560px;background:#fff;border-radius:8px"><table class="pt" style="border-collapse:collapse;font-size:13px;width:100%">'
+            f'<thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+    if hasattr(st, "html"):
+        st.html(page)
+    else:
+        st.markdown(page, unsafe_allow_html=True)
+
+
 def tbl(df, total=True):
     """Show a table with S/L and a coloured, bold TOTAL row."""
     d = add_total(df, total)
     if _is_pay(d.columns) and len(d) <= 1500:
         _pay_html(d)
         return
+    if len(d) <= 800 and len(d.columns) <= 40:
+        try:
+            _plain_html(d)
+            return
+        except Exception:
+            pass
     try:
         isT = d.astype(str).apply(lambda r: r.str.startswith("TOTAL").any(), axis=1)
         sty = d.style.format(precision=2, na_rep="").apply(
