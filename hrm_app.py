@@ -1403,6 +1403,8 @@ def _font_index():
                 for a_, b_ in (("Deja Vu", "DejaVu"), ("Sans3", "Sans 3"), ("DMSans", "DM Sans")):
                     fam = fam.replace(a_, b_)
                 idx.setdefault(fam, {}).setdefault(stl, os.path.join(root, f))
+    if "Carlito" in idx and "Calibri" not in idx:            # Calibri itself is not free; Carlito is its look-alike with the same letter widths
+        idx["Calibri"] = idx["Carlito"]
     return {k: v for k, v in idx.items() if "Regular" in v}
 
 
@@ -1798,7 +1800,7 @@ PAY_GROUPS = [
     ("Attendance Details", ["Days", "Leave", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]),
     ("Salary Details", ["Basic", "Food", "Sp. Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex Days", "Ex.hrs Pay",
                         "Bonus", "Advance", "Ab. Ded", "Deduction", "Net"]),
-    ("Remarks", ["Bank", "Cash", "Emp. Signature", "Emp. Finger", "W.Place"])]
+    ("Remarks", ["Bank", "Cash", "Empl. Signature", "Emp. Finger", "W.Place"])]
 _PGROUP = {c: g for g, cs in PAY_GROUPS for c in cs}
 
 
@@ -1904,11 +1906,25 @@ def df_pdf(df, title, hdr=""):
     lg = _logo()
     off = lg[2] + 4 if lg else 0
     fonts = _fonts()
+    wj = [i for i, h_ in enumerate(data[0]) if h_ == "W.Place"]          # W.Place: narrow column, long text wraps onto more lines
+    fitd = data
+    if wj:
+        fitd = [r_[:] for r_ in data]
+        for r_ in fitd[1:]:
+            for j_ in wj:
+                r_[j_] = max(r_[j_].split() or [""], key=len)
     for ps in ([landscape(A4)] if len(df.columns) <= 14 else []) + [landscape(A3)]:
-        fs, wid = _pdf_fit(data, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
+        fs, wid = _pdf_fit(fitd, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
         if fs >= 6:
             break
-    cl, extra, rep_ = _pay_groups(_pdf_clip(data, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
+    cl, extra, rep_ = _pay_groups(_pdf_clip(fitd, wid, fs, fonts, istot), data[-1] if istot else None, fonts, wid, fs)
+    if wj:
+        wp_ = ParagraphStyle("wp", fontName=fonts[0], fontSize=fs, leading=fs + 1.5)
+        for j_ in wj:
+            for k_, v_ in enumerate(df.iloc[:, j_].tolist()):
+                if istot and k_ == len(df) - 1:
+                    continue
+                cl[rep_ + k_][j_] = Paragraph(_arp("" if pd.isna(v_) else str(v_)), wp_)
     t = Table(cl, colWidths=wid, repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 1.5, fonts) + extra + _red_pdf(df, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     sty = getSampleStyleSheet()
@@ -2474,7 +2490,7 @@ def view_pay(p):
         d[c] = d[c].where(d[c] != 0, "")
     d = sign(d)
     d = d.rename(columns={"Monthly Basic Rate": "Monthly Basic", "Special Allow": "Sp. Allow", "Absent Ded": "Ab. Ded",
-                          "Signature": "Emp. Signature", "Finger": "Emp. Finger"})
+                          "Signature": "Empl. Signature", "Finger": "Emp. Finger"})
     d["W.Place"] = p["W.Place"].values if "W.Place" in p.columns else ""   # always shown; filled only for workers who worked at 2 / 3 places
     return d
 
