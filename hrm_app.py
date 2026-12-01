@@ -1919,14 +1919,14 @@ def df_pdf(df, title, hdr=""):
     if hasattr(hdr, "kofil"):      # company name and Sponsor / Kofil centred under the title, the other filters on the left
         head_ = [Paragraph(_arp(hdr.co), ParagraphStyle("hc", parent=ctr, fontSize=12.5, leading=15)),
                  Paragraph(f"Sponsor / Kofil: {_arp(hdr.kofil)}", ctr)]
-        head_ += [Spacer(1, 3)] + [Paragraph(_arp(x), sm) for x in getattr(hdr, "left", [])]
+        head_ += [Spacer(1, 1)] + [Paragraph(_arp(x), sm) for x in getattr(hdr, "left", [])]
     else:
         head_ = [Paragraph(_arp(str(hdr)), sm)]
     b = io.BytesIO()
     _doc2(b, ps, m, m + 4, m + off, foot).build([NextPageTemplate("later"),
         Paragraph(f"<b>{S('company')} - {title}</b>", ParagraphStyle("h", parent=sty["Title"], fontSize=14, leading=16, spaceAfter=2)),
         *head_, Paragraph(f"Printed {dmy(today())}  |  {len(df) - (1 if istot else 0)} rows", sm),
-        Spacer(1, 4), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
+        Spacer(1, 0), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
     return b.getvalue()
 
 
@@ -1949,7 +1949,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     lg = _logo()
     off = lg[2] + 9 if lg else 0
     up = max(int(off * 0.6), off - 8)     # the title lines start on the same top line as the logo, not under it
-    top += off - int(up * 0.7)
+    top += off - int(up * 0.7) - 10      # table / form starts higher (the small left-hand lines need less room)
     bottom = m + 46                       # room kept for the Prepared by / Approved by line under the table
     fonts = _fonts(family, style)
     if fit:
