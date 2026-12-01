@@ -2807,12 +2807,12 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                 if wmap:   # a working day marked anywhere (another company, another pay period) is not a gap
                     gap[mth] = sum(1 for k in range((db - da).days + 1) if not nonwork(da + timedelta(k)) and (da + timedelta(k)).isoformat() not in marked_any)
                 pall[mth] = sum(1 for x in nk if x[1] in ("Present", "Leave", "Return"))
-                if not wmap and lo >= D1 and hi <= D2 and sum(1 for x in nk if x[1] in ("Present", "Leave", "Return")) >= wd0:      # leave / return days count for the bonus
+                if not wmap and lo >= D1 and hi <= D2 and sum(1 for x in nk if x[1] in ("Present", "Leave")) >= wd0:      # leave days count for the bonus; a Return day does NOT (no bonus that month)
                     full.add(mth)
             if wmap:   # moved between companies: bonus if every working day is Present and the days together cover his own company's period
                 w_ = wmap.get(max(R, key=lambda x: x[0])[4], wmap.get(None))   # the LAST workplace's pay period
                 nk_ = [x for x in R if not nwf(x)]
-                if w_ and nk_ and all(x[1] in ("Present", "Leave", "Return") for x in nk_) and not any(gap.values()) and \
+                if w_ and nk_ and all(x[1] in ("Present", "Leave") for x in nk_) and not any(gap.values()) and \
                         (date.fromisoformat(max(x[0] for x in R)) - date.fromisoformat(min(x[0] for x in R))).days + 1 >= (date.fromisoformat(w_[1]) - date.fromisoformat(w_[0])).days + 1:
                     full = {x[9] for x in R}
         groups = {}
@@ -2909,7 +2909,7 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                         has_a = hv_m == "Amount" and hv_a > 0
                         pay_ = False if bn_ == "No" else True if bn_ == "Yes" else False if hv_m == "No bonus" else True if has_a else c_bn != "No"
                         if pay_:
-                            bonus += (hv_a if has_a else rate_m / nd) * ((len(paid_d) / nd) if wmap else ((len(p_) + len(l_)) / wdm))
+                            bonus += (hv_a if has_a else rate_m / nd) * ((len(paid_d) / nd) if wmap else ((len(p_) + sum(1 for x in l_ if x[1] == "Leave")) / wdm))
             else:
                 oe = otr_show = ot_base if ot_base > 0 else base_r
                 basic, ot_pay, wk_pay = reg_h * base_r, (ot_h * oe if ot_on else 0.0), (wk_h * oe if ot_on else 0.0)
@@ -3756,7 +3756,7 @@ elif page == "Attendance":
             sheet = sign(ed.drop(columns=["id"]).assign(Status=sc, **{"Normal Hrs": nh_, "OT Hrs": oh_, "Total Hrs": nh_ + oh_}))
             st.session_state["_monlab"] = f"Attendance date: {day.strftime('%d/%m/%Y')}"
             download(sheet, f"attendance_{day}", hdr_of(str(day), str(day), eff(fsec, sl), (), (), eff(fspn, kl), eff(fco, cl)), "att")
-        st.caption("🟢 P = Present (paid), 🟡 L = Leave (paid), 🔵 R = Return (paid like leave, counts for the bonus), 🔴 A = Absent (basic / days-of-month cut twice: from basic + penalty), ⚪ O = No work (that day's basic is not paid; no penalty, food kept). "
+        st.caption("🟢 P = Present (paid), 🟡 L = Leave (paid), 🔵 R = Return (paid like leave, but NO bonus that month), 🔴 A = Absent (basic / days-of-month cut twice: from basic + penalty), ⚪ O = No work (that day's basic is not paid; no penalty, food kept). "
                    "'Set status for ALL' fills every row with the chosen status - then change single rows if needed. "
                    "Normal / OT hours are pre-filled from Settings (default 10 + 2). Total Hrs updates after Save. "
                    "Weekend day: no work = no pay, work = all hours paid as OT.")
