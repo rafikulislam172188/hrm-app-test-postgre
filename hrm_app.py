@@ -1689,7 +1689,7 @@ def _logo():
             return v if v > 0 else auto
         except (TypeError, ValueError):
             return auto
-    s1, s2, s3 = _sz("logo_s1", lh * 0.145), _sz("logo_s2", lh * 0.21), _sz("logo_s3", lh * 0.13)
+    s1, s2, s3 = _sz("logo_s1", lh * 0.12), _sz("logo_s2", lh * 0.175), _sz("logo_s3", lh * 0.105)
     pad = lh * 0.12
     wd = [stringWidth(t[0], "Helvetica-Bold", s1) + 2 * pad if t[0] else 0,
           stringWidth(t[1], "Helvetica-Bold", s2) if t[1] else 0, stringWidth(t[2], "Helvetica", s3) if t[2] else 0]
