@@ -1912,7 +1912,7 @@ def df_pdf(df, title, hdr=""):
     t = Table(cl, colWidths=wid, repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 1.5, fonts) + extra + _red_pdf(df, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     sty = getSampleStyleSheet()
-    sm = ParagraphStyle("sm", parent=sty["Normal"], fontSize=8, leading=10)
+    sm = ParagraphStyle("sm", parent=sty["Normal"], fontSize=6.5, leading=8.5)
     ctr = ParagraphStyle("ctr", parent=sty["Normal"], fontName="Helvetica-Bold", fontSize=11, leading=14, alignment=1)
     foot = lambda c, d: _draw_logo(c, ps[0], ps[1], m, lg)
     from reportlab.platypus import NextPageTemplate
@@ -1972,9 +1972,9 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
             _cstr(c, W / 2, y, txt, fn, sz, "c")
             y -= sz + 5
         for i, ln in enumerate(getattr(hdr, "left", [str(hdr)])):
-            _cstr(c, m, H - 20 - off - i * 10, ln, "Helvetica", 8)
-        _cstr(c, W - m, H - 20 - off, f"{S('company')} - {title}", "Helvetica", 8, "r")
-        _cstr(c, W - m, H - 30 - off, f"Page {doc.page}   |   Printed {dmy(today())}", "Helvetica", 8, "r")
+            _cstr(c, m, H - 20 - off - i * 8.5, ln, "Helvetica", 6.5)
+        _cstr(c, W - m, H - 20 - off, f"{S('company')} - {title}", "Helvetica", 6.5, "r")
+        _cstr(c, W - m, H - 28.5 - off, f"Page {doc.page}   |   Printed {dmy(today())}", "Helvetica", 6.5, "r")
         c.restoreState()
 
     b = io.BytesIO()
