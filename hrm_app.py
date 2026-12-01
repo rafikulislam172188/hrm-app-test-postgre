@@ -1691,6 +1691,16 @@ def _red_pdf(d, data, rep_, fonts=None):
     return out
 
 
+def _doc2(b, ps, m, first_top, later_top, cb, bottom=None):
+    """A document whose FIRST page starts higher (the title sits level with the logo) while later pages keep the room under the logo."""
+    from reportlab.platypus import BaseDocTemplate, Frame, PageTemplate
+    bottom = m if bottom is None else bottom
+    doc = BaseDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=later_top, bottomMargin=bottom)
+    mk = lambda i, top: PageTemplate(id=i, frames=[Frame(m, bottom, ps[0] - 2 * m, ps[1] - top - bottom, id=i + "f")], onPage=cb)
+    doc.addPageTemplates([mk("first", first_top), mk("later", later_top)])
+    return doc
+
+
 def df_pdf(df, title, hdr=""):
     """One landscape page whenever possible; every column is as wide as its text, nothing overlaps."""
     from reportlab.lib.pagesizes import A3, A4, landscape
@@ -1714,11 +1724,12 @@ def df_pdf(df, title, hdr=""):
     sty = getSampleStyleSheet()
     sm = ParagraphStyle("sm", parent=sty["Normal"], fontSize=8, leading=10)
     foot = lambda c, d: _draw_logo(c, ps[0], ps[1], m, lg)
+    from reportlab.platypus import NextPageTemplate
     b = io.BytesIO()
-    SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off, bottomMargin=m).build([
+    _doc2(b, ps, m, m + 4, m + off, foot).build([NextPageTemplate("later"),
         Paragraph(f"<b>{S('company')} - {title}</b>", ParagraphStyle("h", parent=sty["Title"], fontSize=14, leading=16, spaceAfter=2)),
         Paragraph(str(hdr), sm), Paragraph(f"Printed {dmy(today())}  |  {len(df) - (1 if istot else 0)} rows", sm),
-        Spacer(1, 4), t, Spacer(1, 8), _sign_block(sum(wid), appr)], onFirstPage=foot, onLaterPages=foot)
+        Spacer(1, 4), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
     return b.getvalue()
 
 
@@ -1740,7 +1751,8 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     appr, m, top = getattr(hdr, "appr", []), 18, 96
     lg = _logo()
     off = lg[2] + 9 if lg else 0
-    top += off
+    up = int(off * 0.6)                   # the title lines sit level with the logo, not under it
+    top += off - int(up * 0.7)
     bottom = m + 46                       # room kept for the Prepared by / Approved by line under the table
     fonts = _fonts(family, style)
     if fit:
@@ -1756,7 +1768,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     def head(c, doc):
         c.saveState()
         _draw_logo(c, W, H, m, lg)
-        y = H - 26 - off
+        y = H - 26 - off + up
         for txt, fn, sz in lines:
             while sz > 7 and stringWidth(txt, fn, sz) > W - 360:
                 sz -= 0.5
@@ -2116,14 +2128,17 @@ def kofil_pdf(d, hdr):
         c.restoreState()
     appr = [("", "")]                                    # 'Approved by' label only - no name (several sponsors)
     b = io.BytesIO()
-    SimpleDocTemplate(b, pagesize=ps, leftMargin=m, rightMargin=m, topMargin=m + off + gap, bottomMargin=m).build([
+    from reportlab.platypus import NextPageTemplate
+    first_top = m + 4                                        # the title block starts level with the logo
+    need = m + off + gap + 9 + 9 * len(info)                 # the filter lines under the logo must stay clear of the table
+    _doc2(b, ps, m, first_top, m + off + gap, foot).build([NextPageTemplate("later"),
         Paragraph(f"<b>{html.escape(_ktitle(hdr))}</b>", ParagraphStyle("kt", parent=sty["Title"], fontName=fonts[1], fontSize=24, leading=28,
                                                                         textColor=colors.HexColor(_KT), spaceAfter=0)),
         Paragraph(f"<b>{_KSUB}</b>", ParagraphStyle("ks", parent=sty["Normal"], fontName=fonts[1], fontSize=12, leading=15, alignment=1,
                                                       textColor=colors.HexColor("#1F3B4D"), spaceAfter=1)),
         Paragraph(f"<b>{html.escape(_kmonth(hdr))}</b>", ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
                                                                          alignment=1, textColor=colors.HexColor("#595959"), spaceAfter=6)),
-        Spacer(1, 4), t, Spacer(1, 8), _sign_block(sum(wid), appr)], onFirstPage=foot, onLaterPages=foot)
+        Spacer(1, 4 + max(0, need + 4 - (first_top + 64))), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
     return b.getvalue()
 
 
