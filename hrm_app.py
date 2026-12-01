@@ -1466,7 +1466,7 @@ def _sign_block(width, appr):
             c.drawString(0, h - 9, "Prepared by")
             c.setFont("Helvetica-Bold", 11)
             c.drawString(0, h - 24, prep)
-            x = self.width
+            x = self.width - 45                       # 'Approved by' a little in from the right edge
             for spn_, name in appr:
                 c.setFont("Helvetica", 8)
                 c.drawRightString(x, h - 9, "Approved by" + (f"  ({spn_})" if len(appr) > 1 else ""))
