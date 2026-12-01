@@ -732,7 +732,7 @@ def _selcol():
 
 SCHEMA_VERSION = "2026-11-30d"   # change this whenever tables/settings change
 DEFAULTS = {"company": "My Company", "currency": "SAR", "timezone": "Asia/Riyadh",
-                "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B"}
+                "std_hours": "8", "work_days": "26", "ot_mult": "1.5", "date_fmt": "%d-%m-%Y", "gosi_pct": "0", "gosi_nat": "Saudi", "vat_pct": "15", "weekend": "4", "def_normal": "10", "def_ot": "2", "inc_years": "2", "inc_amount": "100", "inc_repeat": "No", "bulk_on": "Yes", "marquee_on": "Yes", "marquee_text": "RAFIK IT SOLUTION", "logo_b64": "", "logo_t1": "LABOUR", "logo_t2": "MANPOWER SUPPLY", "logo_t3": "SKILLED WORKFORCE · RECRUITMENT", "logo_pos": "Left", "logo_h": "40", "prepared_by": "", "pdf_head_bg": "#e3efe7", "pdf_head_fg": "#14472f", "pdf_tot_bg": "#fff4cf", "pdf_tot_fg": "#7c2d12", "lock_date": "", "inc_from": "", "logo_s1": "", "logo_s2": "", "logo_s3": "", "logo_c1": "#E0147A", "logo_c1t": "#FFFFFF", "logo_c2": "#0E3B29", "logo_c3": "#4A6A5B", **{f"hd{n}_{k}": v for n in (1, 2, 3) for k, v in (("font", "Helvetica"), ("size", ""), ("color", "#000000"), ("bold", "Yes"))}}
 
 
 def init():
@@ -1700,6 +1700,17 @@ def _logo():
     return ir, iw_, lh, S("logo_pos"), dict(t=t, sz=(s1, s2, s3), pad=pad, tw=tw, gap=gap, total=iw_ + gap + tw)
 
 
+def _hl(n, dsize):
+    """(font name, size, colour) of header line n (1 company, 2 Sponsor, 3 month) - chosen in Settings."""
+    reg, bold = _fonts(S(f"hd{n}_font") or "Helvetica", "Regular")
+    try:
+        sz = float(S(f"hd{n}_size"))
+        sz = sz if sz > 0 else dsize
+    except (TypeError, ValueError):
+        sz = dsize
+    return (bold if (S(f"hd{n}_bold") or "Yes") == "Yes" else reg), sz, _hexc(f"hd{n}_color", "#000000")
+
+
 def _hexc(k, default):
     from reportlab.lib import colors
     try:
@@ -2010,10 +2021,11 @@ def df_pdf(df, title, hdr=""):
         _cstr(c, m, 8, f"Printed {dmy(today())}  |  {nrows} rows", "Helvetica", 6.5)     # bottom left of every page
     from reportlab.platypus import NextPageTemplate
     if hasattr(hdr, "kofil"):      # company name, Sponsor and month centred at the top, the other filters on the left
-        head_ = [Paragraph(_arp(hdr.co), ParagraphStyle("hc", parent=ctr, fontSize=12.5, leading=15)),
-                 Paragraph(f"Sponsor: {_arp(hdr.kofil)}", ctr)]
+        (f1, z1, c1), (f2, z2, c2), (f3, z3, c3) = _hl(1, 12.5), _hl(2, 11), _hl(3, 9.5)
+        head_ = [Paragraph(_arp(hdr.co), ParagraphStyle("hc", parent=ctr, fontName=f1, fontSize=z1, leading=z1 * 1.2, textColor=c1)),
+                 Paragraph(f"Sponsor: {_arp(hdr.kofil)}", ParagraphStyle("hs", parent=ctr, fontName=f2, fontSize=z2, leading=z2 * 1.2, textColor=c2))]
         if getattr(hdr, "month", ""):
-            head_.append(Paragraph(_arp(hdr.month), ParagraphStyle("hm", parent=ctr, fontName="Helvetica", fontSize=9.5, leading=12)))
+            head_.append(Paragraph(_arp(hdr.month), ParagraphStyle("hm", parent=ctr, fontName=f3, fontSize=z3, leading=z3 * 1.2, textColor=c3)))
         head_ += [Spacer(1, 1)] + [Paragraph(_arp(x), sm) for x in getattr(hdr, "left", [])]
     else:
         head_ = [Paragraph(f"<b>{S('company')} - {title}</b>", ParagraphStyle("h", parent=sty["Title"], fontSize=14, leading=16, spaceAfter=2)),
@@ -2078,18 +2090,20 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
         _wrap_fill(cl, rep_, wj, raw, wid, fs, fonts, istot)
     t = Table(cl, colWidths=wid, rowHeights=[max(rowh, fs + 6) if (rep_ == 2 and i_ == 0) else rowh for i_ in range(len(cl))], repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 0, fonts) + extra + _red_pdf(d, data, rep_, fonts) + _astyle(cl, rep_, istot)))
-    lines = [(getattr(hdr, "co", "All"), "Helvetica-Bold", 17), (f"Sponsor: {getattr(hdr, 'kofil', 'All')}", "Helvetica-Bold", 12),
-             (getattr(hdr, "month", ""), "Helvetica-Bold", 11)]
+    hl1, hl2, hl3 = _hl(1, 17), _hl(2, 12), _hl(3, 11)
+    lines = [(getattr(hdr, "co", "All"),) + hl1, (f"Sponsor: {getattr(hdr, 'kofil', 'All')}",) + hl2, (getattr(hdr, "month", ""),) + hl3]
 
     def head(c, doc):
         c.saveState()
         _draw_logo(c, W, H, m, lg)
         y = H - 26 - off + up
-        for txt, fn, sz in lines:
+        for txt, fn, sz, col in lines:
             while sz > 7 and _sw(_ar(txt), fn, sz) > W - 360:
                 sz -= 0.5
+            c.setFillColor(col)
             _cstr(c, W / 2, y, txt, fn, sz, "c")
             y -= sz + 5
+        c.setFillColorRGB(0, 0, 0)
         for i, ln in enumerate(_wrap_left(getattr(hdr, "left", [str(hdr)]), max(150, (W - 360) / 2 - m))):
             _cstr(c, m, H - 20 - off - i * 8.5, ln, "Helvetica", 6.5)
         _cstr(c, m, 8, f"Page {doc.page}   |   Printed {dmy(today())}  |  {len(d) - (1 if istot else 0)} rows", "Helvetica", 6.5)   # bottom left
@@ -4281,6 +4295,16 @@ elif page == "Settings":
     lc1t = kc[1].color_picker("Text 1 letter colour", S("logo_c1t"))
     lc2 = kc[2].color_picker("Text 2 colour", S("logo_c2"))
     lc3 = kc[3].color_picker("Text 3 colour", S("logo_c3"))
+    st.caption("Top lines of the printed sheet: 1 = company name, 2 = Sponsor, 3 = 'For the month of'. Size 0 = automatic.")
+    hdv = {}
+    fams_ = font_families()
+    for n_, nm_ in ((1, "Company line"), (2, "Sponsor line"), (3, "Month line")):
+        hc_ = st.columns([2, 1, 1, 1])
+        cur_ = S(f"hd{n_}_font") or "Helvetica"
+        hdv[f"hd{n_}_font"] = hc_[0].selectbox(f"{nm_} - font", fams_, fams_.index(cur_) if cur_ in fams_ else 0, key=f"hdf{n_}")
+        hdv[f"hd{n_}_size"] = hc_[1].number_input(f"{nm_} - size (pt)", 0.0, 60.0, float(S(f"hd{n_}_size") or 0), 0.5, key=f"hds{n_}")
+        hdv[f"hd{n_}_color"] = hc_[2].color_picker(f"{nm_} - colour", S(f"hd{n_}_color") or "#000000", key=f"hdc{n_}")
+        hdv[f"hd{n_}_bold"] = "Yes" if hc_[3].checkbox("Bold", (S(f"hd{n_}_bold") or "Yes") == "Yes", key=f"hdb{n_}") else "No"
     cc = st.columns(5)
     hbg = cc[0].color_picker("Header row colour", S("pdf_head_bg"))
     hfg = cc[1].color_picker("Header text colour", S("pdf_head_fg"))
@@ -4306,7 +4330,7 @@ elif page == "Settings":
             if not new_logo:
                 st.error("The logo file is too big - use a smaller picture.")
         for k, v in dict(logo_b64=new_logo, logo_t1=lt1, logo_t2=lt2, logo_t3=lt3, logo_pos=lpos, logo_h=lhh, logo_s1=ls1, logo_s2=ls2, logo_s3=ls3, logo_c1=lc1, logo_c1t=lc1t, logo_c2=lc2, logo_c3=lc3, prepared_by=prb, pdf_head_bg=hbg, pdf_head_fg=hfg,
-                         pdf_tot_bg=tbg, pdf_tot_fg=tfg).items():
+                         pdf_tot_bg=tbg, pdf_tot_fg=tfg, **hdv).items():
             q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)), fetch=False)
         st.success("Saved - all new prints use it."); st.rerun()
     if bc[1].button("🗑 Remove logo", key="logo_del"):
