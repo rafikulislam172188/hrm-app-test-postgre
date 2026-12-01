@@ -1912,7 +1912,9 @@ def df_pdf(df, title, hdr=""):
         fitd = [r_[:] for r_ in data]
         for r_ in fitd[1:]:
             for j_ in wj:
-                r_[j_] = max(r_[j_].split() or [""], key=len)
+                r_[j_] = max(r_[j_].replace("W.Place", "Place").split() or [""], key=len)
+        for j_ in wj:
+            fitd[0][j_] = "Place"                                          # the heading is split 'W.' / 'Place'
     for ps in ([landscape(A4)] if len(df.columns) <= 14 else []) + [landscape(A3)]:
         fs, wid = _pdf_fit(fitd, ps[0], ps[1], m, 112 + off, bottom=bottom, fonts=fonts, bold_last=istot)
         if fs >= 6:
@@ -1921,10 +1923,11 @@ def df_pdf(df, title, hdr=""):
     if wj:
         wp_ = ParagraphStyle("wp", fontName=fonts[0], fontSize=fs, leading=fs + 1.5)
         for j_ in wj:
+            cl[rep_ - 1][j_] = "W.\nPlace"
             for k_, v_ in enumerate(df.iloc[:, j_].tolist()):
                 if istot and k_ == len(df) - 1:
                     continue
-                cl[rep_ + k_][j_] = Paragraph(_arp("" if pd.isna(v_) else str(v_)), wp_)
+                cl[rep_ + k_][j_] = Paragraph(_arp("" if pd.isna(v_) else str(v_)).replace("W.Place", "W.<br/>Place"), wp_)
     t = Table(cl, colWidths=wid, repeatRows=rep_)
     t.setStyle(TableStyle(_pdf_style(fs, istot, 1.5, fonts) + extra + _red_pdf(df, data, rep_, fonts) + _astyle(cl, rep_, istot)))
     sty = getSampleStyleSheet()
