@@ -1994,8 +1994,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
             y -= sz + 5
         for i, ln in enumerate(_wrap_left(getattr(hdr, "left", [str(hdr)]), max(150, (W - 360) / 2 - m))):
             _cstr(c, m, H - 20 - off - i * 8.5, ln, "Helvetica", 6.5)
-        _cstr(c, W - m, H - 20 - off, f"{S('company')} - {title}", "Helvetica", 6.5, "r")
-        _cstr(c, W - m, H - 28.5 - off, f"Page {doc.page}   |   Printed {dmy(today())}", "Helvetica", 6.5, "r")
+        _cstr(c, m, 8, f"Page {doc.page}   |   Printed {dmy(today())}  |  {len(d) - (1 if istot else 0)} rows", "Helvetica", 6.5)   # bottom left
         c.restoreState()
 
     b = io.BytesIO()
