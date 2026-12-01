@@ -1799,7 +1799,7 @@ PAY_GROUPS = [
                           "Mode", "Monthly Basic", "Hr Rate", "OT Rate"]),
     ("Attendance Details", ["Days", "Leave", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]),
     ("Salary Details", ["Basic", "Food", "Sp. Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex Days", "Ex.hrs Pay",
-                        "Bonus", "Advance", "Ab. Ded", "Deduction", "Net"]),
+                        "Bonus", "Advance", "Ab. Ded", "Deduction", "Net", "Net Amt."]),
     ("Remarks", ["Bank", "Cash", "Empl. Signature", "Emp. Finger", "W.Place"])]
 _PGROUP = {c: g for g, cs in PAY_GROUPS for c in cs}
 
@@ -1810,7 +1810,7 @@ _PSPEC = set(PAY_GROUPS[1][1]) | set(PAY_GROUPS[2][1]) | {"Bank", "Cash"}
 def _is_pay(names):
     """A payroll sheet - also when only SOME of its columns are printed / shown (custom print)."""
     nm = set(map(str, names))
-    return bool(nm & {"Basic", "Net"}) and len(nm & _PSPEC) >= 3
+    return bool(nm & {"Basic", "Net", "Net Amt."}) and len(nm & _PSPEC) >= 3
 
 
 def _pay_groups(cl, tot_row, fonts, wid=None, fs=7):
@@ -1858,12 +1858,12 @@ def _pdf_data(df, cap=40):
     return [[_ar(str(c)) for c in df.columns]] + [[_ar(fmt(v)[:cap]) for v in row] for row in df.itertuples(index=False)]
 
 
-_RED_COLS = ("Net", "Bank", "Cash")      # more than 1 absent day: these amounts are red + bold
+_RED_COLS = ("Net", "Net Amt.", "Bank", "Cash")      # more than 1 absent day: these amounts are red + bold
 
 
 def _red_rows(d):
     """Positions (0-based, TOTAL row excluded) of the payroll lines with more than 1 absent day -> their Net is marked red."""
-    if "Absent" not in d.columns or "Net" not in d.columns:
+    if "Absent" not in d.columns or not ({"Net", "Net Amt."} & set(d.columns)):
         return []
     ab = pd.to_numeric(d["Absent"], errors="coerce").fillna(0).tolist()
     return [i for i, (v, row) in enumerate(zip(ab, d.itertuples(index=False))) if v > 1 and not any(str(x).startswith("TOTAL") for x in row)]
@@ -2593,7 +2593,7 @@ def view_pay(p):
         d[c] = d[c].where(d[c] != 0, "")
     d = sign(d)
     d = d.rename(columns={"Monthly Basic Rate": "Monthly Basic", "Special Allow": "Sp. Allow", "Absent Ded": "Ab. Ded",
-                          "Signature": "Empl. Signature", "Finger": "Emp. Finger"})
+                          "Signature": "Empl. Signature", "Finger": "Emp. Finger", "Net": "Net Amt."})
     d["W.Place"] = p["W.Place"].values if "W.Place" in p.columns else ""   # always shown; filled only for workers who worked at 2 / 3 places
     return d
 
