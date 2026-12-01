@@ -3711,7 +3711,7 @@ elif page == "Invoices":
 elif page == "Reports":
     st.header("Reports ")
     kinds = ["Attendance detail", "Attendance summary", "Attendance sheet (P/A/L)", "Work history (where worked)"]
-    if role != "Manager":
+    if role != "Manager" or _restricted:      # a user whose menus the Admin chose himself (Settings > User access) gets every report of the Reports menu
         kinds += ["Payroll sheet", "Company-wise", "Section-wise", "Kofil-wise", "Company x Kofil matrix",
                   "Hours (hourly basis)", "Transfer history", "ID / Iqama expiry", "EOSB provision"]
     kind = st.selectbox("Report", kinds)
@@ -3762,7 +3762,7 @@ elif page == "Reports":
                 tot["Total_Hrs"] = tot.Normal_Hrs + tot.OT_Hrs
                 tot["OT_Rate"] = [rt[i[0]] for i in tot.index]
                 tot["OT_Amount"] = (tot.OT_Hrs * tot.OT_Rate).round(2)
-                if role == "Manager":
+                if role == "Manager" and not _restricted:
                     tot = tot.drop(columns=["OT_Rate", "OT_Amount"])
                 df = sign(grid.join(tot).reset_index())
         elif kind == "Work history (where worked)":
