@@ -1162,7 +1162,10 @@ def add_total(df, total=True):
     fc = d.columns[1] if d.columns[0] == "S/L" and len(d.columns) > 1 else d.columns[0]
     if d[fc].astype(str).str.upper().str.startswith("TOTAL").any():
         return d
-    d.insert(0, "S/L", [str(i) for i in range(1, len(d) + 1)]) if "S/L" not in d.columns else d.__setitem__("S/L", d["S/L"].astype(str))
+    if "S/L" not in d.columns:
+        d.insert(0, "S/L", [str(k) for k in range(1, len(d) + 1)])
+    else:
+        d["S/L"] = d["S/L"].astype(str)
     isn = lambda c: pd.api.types.is_numeric_dtype(d[c]) and not pd.api.types.is_bool_dtype(d[c])
     num = [c for c in d.columns if isn(c) and c not in RATECOLS and "rate" not in str(c).lower()]
     keep = [c for c in d.columns if c in ("Monthly Basic Rate", "Monthly Basic") and c not in num]   # payroll: total of the monthly basic rates too
@@ -2956,6 +2959,15 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
                     er_["W.Place"] = f"W.Place {i_}" + (" Rate?" if er_["W.Place"] else "")
         rows.extend(erows)
     df = pd.DataFrame(rows, columns=PCOLS).round(2)
+    if len(df):          # Net is a whole amount: 50 fils or more goes UP (583.50 = 584, 583.49 = 583; a minus amount away from zero)
+        nt = df["Net"].astype(float)
+        up = (nt.abs() + 0.5) // 1
+        nr = up.where(nt >= 0, -up)
+        bk = df["Bank"].astype(float)
+        whole = (bk >= nt.clip(lower=0) - 0.005) & (nt > 0)               # Both: the Bank amount was bigger than Net, so Bank = all of Net
+        bk = bk.where(~whole, nr.clip(lower=0))
+        bk = bk.where(df["Mode"] != "Bank", nr).where(df["Mode"] != "Cash", 0.0)
+        df["Net"], df["Bank"], df["Cash"] = nr, bk, nr - bk
     for col, v in (("Section", sec), ("Company", co), ("Sponsor", spn)):
         if v:
             df = df[df[col].isin(v)]
@@ -3544,7 +3556,10 @@ elif page == "Transfer":
                        h.basic AS Basic, h.food AS Food, h.ot_rate AS "OT Rate", h.special AS "Special Allow", COALESCE(h.bonus,'') AS Bonus
                        FROM emp_rate_hist h JOIN employees e ON e.id=h.emp_id JOIN companies c ON c.id=h.company_id ORDER BY e.code, h.until_day""")
             st.caption("Old days are always paid by the card that was valid on that day. The current card is in the table above.")
-            tbl(hv_, False) if len(hv_) else st.info("No earlier versions yet.")
+            if len(hv_):
+                tbl(hv_, False)
+            else:
+                st.info("No earlier versions yet.")
 
 # ---------------- Commission
 elif page == "Commission":
