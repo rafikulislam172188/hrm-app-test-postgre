@@ -2812,8 +2812,11 @@ def calc_payroll(d1, d2, sec=(), lt=(), pt=(), spn=(), co=(), qs="", cyc=False, 
             if wmap:   # moved between companies: bonus if every working day is Present and the days together cover his own company's period
                 w_ = wmap.get(max(R, key=lambda x: x[0])[4], wmap.get(None))   # the LAST workplace's pay period
                 nk_ = [x for x in R if not nwf(x)]
-                if w_ and nk_ and all(x[1] in ("Present", "Leave") for x in nk_) and not any(gap.values()) and \
-                        (date.fromisoformat(max(x[0] for x in R)) - date.fromisoformat(min(x[0] for x in R))).days + 1 >= (date.fromisoformat(w_[1]) - date.fromisoformat(w_[0])).days + 1:
+                mk_ = {t.day: t.status for t in rws}                 # every day he marked, at any company (also days that fall in another month's sheet)
+                wd_ = [date.fromisoformat(w_[0]) + timedelta(k) for k in range((date.fromisoformat(w_[1]) - date.fromisoformat(w_[0])).days + 1)] if w_ else []
+                cover_ = bool(wd_) and all(mk_.get(dd.isoformat()) in ("Present", "Leave") for dd in wd_ if not nonwork(dd))   # the whole pay period of his last place worked (P/L), part of it at another place / in another month
+                if w_ and nk_ and all(x[1] in ("Present", "Leave") for x in nk_) and not any(gap.values()) and (cover_ or
+                        (date.fromisoformat(max(x[0] for x in R)) - date.fromisoformat(min(x[0] for x in R))).days + 1 >= (date.fromisoformat(w_[1]) - date.fromisoformat(w_[0])).days + 1):
                     full = {x[9] for x in R}
         groups = {}
         for x in R:
