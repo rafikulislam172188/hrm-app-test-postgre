@@ -3192,10 +3192,24 @@ def _import_employees():
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def _net_month(d1, d2):
-    """Net payroll of one month (kept 10 minutes so the Dashboard opens fast)."""
-    pdf = calc_payroll(d1, d2, [], [], [], [])
-    return float(pdf.Net.sum()) if len(pdf) else 0.0
+def _net_month(yy, mm):
+    """Net payroll of one pay month = the Payroll sheet (All companies) of that month: every company by its own pay cycle
+    and month naming, finalized (frozen) workers from the saved rows. Kept 10 minutes so the Dashboard opens fast."""
+    win = pay_groups(yy, mm, [])
+    if len(win) > 1:
+        cm = q("SELECT id, name FROM companies")
+        nid = dict(zip(cm.name, cm.id))
+        wmap = {}
+        for x, y, c in win:
+            for n in c:
+                wmap[None if n == "-" else int(nid[n])] = (x, y)
+        out = calc_payroll(min(w[0] for w in win), max(w[1] for w in win), [], [], [], [], [], "", True, True, wmap)
+    else:
+        out = calc_payroll(win[0][0], win[0][1], [], [], [], [], [], "", True)
+    fz = snap_all(f"{yy}-{mm:02d}")
+    if fz is not None and len(fz):
+        out = pd.concat([p_ for p_ in (out[~out.Code.isin(set(fz["Code"]))], fz) if len(p_)], ignore_index=True)
+    return float(pd.to_numeric(out.Net, errors="coerce").sum()) if len(out) else 0.0
 
 
 if page == "Dashboard":
@@ -3261,14 +3275,12 @@ if page == "Dashboard":
         mm, yy = today().month - i, today().year
         while mm <= 0:
             mm, yy = mm + 12, yy - 1
-        s0 = date(yy, mm, 1)
-        e0 = (s0.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-        vals.append((s0.strftime("%b %y"), _net_month(str(s0), str(e0))))
+        vals.append((date(yy, mm, 1).strftime("%b %y"), _net_month(yy, mm)))
     mx = max(v for _, v in vals) or 1
     bars = "".join(f'<div><small style="font-size:10px;font-weight:700;color:#ff2e93;white-space:nowrap">{v:,.0f}</small><span style="height:{v / mx * 70:.0f}%"></span>{l}</div>'
                    for l, v in vals)
     st.markdown(f'<div class="card"><div class="ttl">Monthly Payroll Summary (last 12 months)</div>'
-                f'<small>Net payroll this month</small>'
+                f'<small>Net payroll this month (by company pay cycle)</small>'
                 f'<div style="font-size:26px;font-weight:700">{vals[-1][1]:,.0f} {cur_}</div>'
                 f'<div class="bars">{bars}</div></div>', unsafe_allow_html=True)
     st.write("")
