@@ -109,12 +109,12 @@ for _k, _c in _COL.items():
         _css += (f'{_s}{{background:{_c};border-radius:14px;padding:10px 12px 12px;box-shadow:0 2px 6px rgba(0,0,0,.14)}}'
                  f'{_s} label p{{color:#fff !important;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em}}'
                  f'{_s} [data-baseweb="tag"]{{background-color:{_c} !important;color:#fff !important}}')
-_css += ('.st-key-dashf{margin-bottom:-.4rem}'
-         '[data-testid="stElementContainer"]:has(.cb-tm) + [data-testid="stElementContainer"],.element-container:has(.cb-tm) + .element-container{padding:3px 8px 5px !important;border-radius:10px !important;min-height:62px !important;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}'
+_css += ('.st-key-dashh{margin-top:-3.6rem}.st-key-dashh h2,.st-key-dashh h1{padding-bottom:.2rem !important}.st-key-dashf{margin-bottom:-.6rem}'
+         '[data-testid="stElementContainer"]:has(.cb-tm) + [data-testid="stElementContainer"],.element-container:has(.cb-tm) + .element-container{padding:2px 6px 3px !important;border-radius:8px !important;min-height:48px !important;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}'
          '.st-key-dashf [data-testid="stWidgetLabel"]{min-height:0 !important;margin-bottom:0 !important}'
-         '.st-key-dashf label p{font-size:10px !important;margin:0 !important}'
-         '.st-key-dashf [data-baseweb="select"]>div,.st-key-dashf [data-baseweb="input"]{min-height:28px !important}'
-         '.st-key-dashf [data-baseweb="select"] *,.st-key-dashf input{font-size:12px !important}'
+         '.st-key-dashf label p{font-size:9px !important;margin:0 !important}'
+         '.st-key-dashf [data-baseweb="select"]>div,.st-key-dashf [data-baseweb="input"]{min-height:24px !important}'
+         '.st-key-dashf [data-baseweb="select"] *,.st-key-dashf input{font-size:11px !important}'
          '.st-key-dashf [data-testid="stCheckbox"]{margin:0 !important;min-height:0 !important}')
 st.markdown("<style>" + _css + "</style>", unsafe_allow_html=True)
 
@@ -3285,9 +3285,10 @@ if page == "Dashboard":
         'animation:mqmove 18s linear infinite}'
         '@keyframes mqmove{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}</style>'
         f'<div class="mq"><span>{html.escape(str(S("marquee_text")))}</span></div>', unsafe_allow_html=True)
-    st.header("Dashboard")
+    with st.container(key="dashh"):          # title pulled up into the top margin
+        st.header("Dashboard")
     with st.container(key="dashf"):          # compact tomato filter boxes, pulled up into the top margin
-        cc_ = st.columns([1, 1, 1, 1, 1, 1.2])
+        cc_ = st.columns([0.8, 0.8, 0.8, 0.8, 0.8, 2.2])
         for c_ in cc_[:5]:
             c_.markdown('<span class="cb cb-tm"></span>', unsafe_allow_html=True)
         dmo = cc_[0].selectbox("Show", ["Today (all employees)"] + MONTHS, index=0, key="dash_mo")
