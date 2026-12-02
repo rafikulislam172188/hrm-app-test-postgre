@@ -100,7 +100,7 @@ button[data-testid^="stBaseButton"]:hover *{color:#fff !important;fill:#fff !imp
 a:hover{color:#ff2e93 !important}
 .st-key-logout button:hover{background:linear-gradient(135deg,#f43f5e,#be123c) !important;border-color:transparent !important}
 </style>""", unsafe_allow_html=True)
-_COL = {"co": "#1f3a5f", "sec": "#e67e22", "spn": "#7d3c98", "lab": "#117a8b", "pay": "#2ea05a", "st": "#b7950b", "dt": "#64748b", "pm": "#c0392b"}
+_COL = {"co": "#1f3a5f", "sec": "#e67e22", "spn": "#7d3c98", "lab": "#117a8b", "pay": "#2ea05a", "st": "#b7950b", "dt": "#64748b", "pm": "#c0392b", "tm": "#ff6347"}
 # each coloured frame is preceded by an invisible marker (<span class="cb cb-co">); CSS colours the frame that follows it
 _css = '[data-testid="stElementContainer"]:has(.cb){display:none}.element-container:has(.cb){display:none}'
 for _k, _c in _COL.items():
@@ -109,6 +109,13 @@ for _k, _c in _COL.items():
         _css += (f'{_s}{{background:{_c};border-radius:14px;padding:10px 12px 12px;box-shadow:0 2px 6px rgba(0,0,0,.14)}}'
                  f'{_s} label p{{color:#fff !important;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em}}'
                  f'{_s} [data-baseweb="tag"]{{background-color:{_c} !important;color:#fff !important}}')
+_css += ('.st-key-dashf{margin-top:-3.8rem;margin-bottom:-.6rem}'
+         '[data-testid="stElementContainer"]:has(.cb-tm) + [data-testid="stElementContainer"],.element-container:has(.cb-tm) + .element-container{padding:3px 8px 5px !important;border-radius:10px !important}'
+         '.st-key-dashf [data-testid="stWidgetLabel"]{min-height:0 !important;margin-bottom:0 !important}'
+         '.st-key-dashf label p{font-size:10px !important;margin:0 !important}'
+         '.st-key-dashf [data-baseweb="select"]>div,.st-key-dashf [data-baseweb="input"]{min-height:28px !important}'
+         '.st-key-dashf [data-baseweb="select"] *,.st-key-dashf input{font-size:12px !important}'
+         '.st-key-dashf [data-testid="stCheckbox"]{margin:0 !important;min-height:0 !important}')
 st.markdown("<style>" + _css + "</style>", unsafe_allow_html=True)
 
 
@@ -942,6 +949,7 @@ def dbox(col, label, value, key):
         return st.date_input(label, value, key=key)
 
 
+YEARS = list(range(1900, 2051))      # every Year box in the software: 1900 - 2050
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
 
@@ -996,7 +1004,7 @@ def pay_filters(key):
     td = today()
     c = st.columns([1, 0.8, 1.1, 1, 1])
     mo = dsel(c[0], "For the month of", MONTHS, td.month - 1, key + "_mo")
-    yr = dsel(c[1], "Year", list(range(2024, 2031)), min(max(td.year - 2024, 0), 6), key + "_yr")
+    yr = dsel(c[1], "Year", YEARS, YEARS.index(min(max(td.year, 1900), 2050)), key + "_yr")
     custom = c[2].checkbox("Use custom dates", key=key + "_cu")
     if custom:
         d1, d2 = dbox(c[3], "From", td.replace(day=1), key + "a"), dbox(c[4], "To", td, key + "b")
@@ -3277,6 +3285,17 @@ if page == "Dashboard":
         'animation:mqmove 18s linear infinite}'
         '@keyframes mqmove{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}</style>'
         f'<div class="mq"><span>{html.escape(str(S("marquee_text")))}</span></div>', unsafe_allow_html=True)
+    with st.container(key="dashf"):          # compact tomato filter boxes, pulled up into the top margin
+        cc_ = st.columns([0.9, 0.5, 0.85, 0.75, 0.75, 1.6])
+        for c_ in cc_[:5]:
+            c_.markdown('<span class="cb cb-tm"></span>', unsafe_allow_html=True)
+        dmo = cc_[0].selectbox("Show", ["Today (all employees)"] + MONTHS, index=0, key="dash_mo")
+        dyr = cc_[1].selectbox("Year", YEARS, index=YEARS.index(min(max(today().year, 1900), 2050)), key="dash_yr")
+        dcu = cc_[2].checkbox("Use custom dates", key="dash_cu")
+        dd1 = dd2 = None
+        if dcu:
+            dd1 = cc_[3].date_input("From", today().replace(day=1), key="dash_a")
+            dd2 = cc_[4].date_input("To", today(), key="dash_b")
     st.header("Dashboard")
     show_dups()
     e = emp_df()
@@ -3291,13 +3310,6 @@ if page == "Dashboard":
     nm = max(n - pr - ab - lv, 0)
     n_co = int((e.labour_type == "Company").sum())
     n_out = int((e.labour_type == "Outside").sum())
-    cc_ = st.columns([1, 0.8, 1.1, 1, 1])
-    dmo = dsel(cc_[0], "Show", ["Today (all employees)"] + MONTHS, 0, "dash_mo")
-    dyr = dsel(cc_[1], "Year", list(range(2024, 2031)), min(max(today().year - 2024, 0), 6), "dash_yr")
-    dcu = cc_[2].checkbox("Use custom dates", key="dash_cu")
-    dd1 = dd2 = None
-    if dcu:
-        dd1, dd2 = dbox(cc_[3], "From", today().replace(day=1), "dash_a"), dbox(cc_[4], "To", today(), "dash_b")
     dmode = "custom" if dcu else ("month" if dmo != "Today (all employees)" else "today")
     info_ = None
     if dmode != "today":
