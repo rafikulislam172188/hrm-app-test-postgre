@@ -3204,9 +3204,9 @@ def _import_employees():
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def _net_month(yy, mm):
-    """Net payroll of one pay month = the Payroll sheet (All companies) of that month: every company by its own pay cycle
-    and month naming, finalized (frozen) workers from the saved rows. Kept 10 minutes so the Dashboard opens fast."""
+def _pay_month_df(yy, mm):
+    """The Payroll sheet (All companies) of one pay month: every company by its own pay cycle and month naming, finalized
+    (frozen) workers from the saved rows. Only Code / Labour / Net are kept. Cached 10 minutes so the Dashboard opens fast."""
     win = pay_groups(yy, mm, [])
     if len(win) > 1:
         cm = q("SELECT id, name FROM companies")
@@ -3221,7 +3221,49 @@ def _net_month(yy, mm):
     fz = snap_all(f"{yy}-{mm:02d}")
     if fz is not None and len(fz):
         out = pd.concat([p_ for p_ in (out[~out.Code.isin(set(fz["Code"]))], fz) if len(p_)], ignore_index=True)
-    return float(pd.to_numeric(out.Net, errors="coerce").sum()) if len(out) else 0.0
+    return out[["Code", "Labour", "Net"]].copy() if len(out) else pd.DataFrame({"Code": [], "Labour": [], "Net": []})
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _net_month(yy, mm):
+    d = _pay_month_df(yy, mm)
+    return float(pd.to_numeric(d.Net, errors="coerce").sum()) if len(d) else 0.0
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _dash_period(mode, yy, mm, d1, d2):
+    """Dashboard numbers of the chosen month (each company by its own pay cycle) or custom dates:
+    workers in that Payroll sheet (Company / Outside), Net, and attendance DAYS (Present / Absent / Leave+Return)."""
+    wm = None
+    if mode == "month":
+        pdf = _pay_month_df(yy, mm)
+        win = pay_groups(yy, mm, [])
+        lo, hi = min(w[0] for w in win), max(w[1] for w in win)
+        cm = q("SELECT id, name FROM companies")
+        nid = dict(zip(cm.name, cm.id))
+        wm = {}
+        for x, y, c in win:
+            for n_ in c:
+                wm[None if n_ == "-" else int(nid[n_])] = (x, y)
+    else:
+        pdf = calc_payroll(d1, d2, [], [], [], [])
+        lo, hi = d1, d2
+    ps = pdf.drop_duplicates("Code") if len(pdf) else pdf
+    at = q("SELECT status, day, company_id FROM attendance WHERE day BETWEEN ? AND ?", (lo, hi))
+    cnt = {"Present": 0, "Absent": 0, "Leave": 0}
+    for st_, dy_, ci_ in zip(at.status, at.day, at.company_id):
+        if wm is not None:
+            c_ = _id(ci_)
+            w_ = wm.get(c_) if c_ in wm else wm.get(None)
+            if w_ is not None and not (w_[0] <= dy_ <= w_[1]):
+                continue
+        if st_ in ("Present", "Absent"):
+            cnt[st_] += 1
+        elif st_ in ("Leave", "Return"):
+            cnt["Leave"] += 1
+    return {"n": len(ps), "co": int((ps.Labour == "Company").sum()) if len(ps) else 0, "out": int((ps.Labour == "Outside").sum()) if len(ps) else 0,
+            "net": float(pd.to_numeric(pdf.Net, errors="coerce").sum()) if len(pdf) else 0.0, "pr": cnt["Present"], "ab": cnt["Absent"], "lv": cnt["Leave"],
+            "lo": str(lo), "hi": str(hi)}
 
 
 if page == "Dashboard":
@@ -3247,6 +3289,23 @@ if page == "Dashboard":
     pr, ab, lv = (int((a.status == x).sum()) for x in ("Present", "Absent", "Leave"))
     lv += int((a.status == "Return").sum())
     nm = max(n - pr - ab - lv, 0)
+    n_co = int((e.labour_type == "Company").sum())
+    n_out = int((e.labour_type == "Outside").sum())
+    cc_ = st.columns([1, 0.8, 1.1, 1, 1])
+    dmo = dsel(cc_[0], "Show", ["Today (all employees)"] + MONTHS, 0, "dash_mo")
+    dyr = dsel(cc_[1], "Year", list(range(2024, 2031)), min(max(today().year - 2024, 0), 6), "dash_yr")
+    dcu = cc_[2].checkbox("Use custom dates", key="dash_cu")
+    dd1 = dd2 = None
+    if dcu:
+        dd1, dd2 = dbox(cc_[3], "From", today().replace(day=1), "dash_a"), dbox(cc_[4], "To", today(), "dash_b")
+    dmode = "custom" if dcu else ("month" if dmo != "Today (all employees)" else "today")
+    info_ = None
+    if dmode != "today":
+        info_ = _dash_period(dmode, int(dyr), MONTHS.index(dmo) + 1 if dmode == "month" else 0, str(dd1), str(dd2))
+        n, n_co, n_out, pr, ab, lv, nm = info_["n"], info_["co"], info_["out"], info_["pr"], info_["ab"], info_["lv"], 0
+        plab = f"{dmo}-{int(dyr)}" if dmode == "month" else f"{dd1} to {dd2}"
+        st.caption(f"Showing **{plab}**: workers in that Payroll sheet (each company by its own pay cycle), and attendance in DAYS. Today's view: choose 'Today (all employees)'." if dmode == "month"
+                   else f"Showing **{plab}**: workers in the Payroll sheet of these dates, and attendance in DAYS.")
 
     def donut(parts, center, label):
         tot = sum(v for _, v, _ in parts)
@@ -3261,10 +3320,9 @@ if page == "Dashboard":
         return (f'<div class="row"><div class="donut" style="background:conic-gradient({bg})"><div>'
                 f'<b>{center}</b>{label}</div></div><div class="leg">{leg}</div></div>')
 
-    n_co = int((e.labour_type == "Company").sum())
-    n_out = int((e.labour_type == "Outside").sum())
-    kp = [("👥", "Total Employees", n, "#e3f4e8"), ("🧍", "Present Today", pr, "#e3f4e8"),
-          ("🌴", "On Leave", lv, "#fdf1d6"), ("🚫", "Absent", ab, "#fbe3df")]
+    dday = " (days)" if info_ else ""
+    kp = [("👥", "Total Employees", n, "#e3f4e8"), ("🧍", "Present" + (dday or " Today"), pr, "#e3f4e8"),
+          ("🌴", "On Leave" + dday, lv, "#fdf1d6"), ("🚫", "Absent" + dday, ab, "#fbe3df")]
     for col_, (ic, lb, v, bg) in zip(st.columns(4), kp):
         sub = (f'<div class="lb" style="margin-top:2px">Company labour: <b>{n_co}</b><br>Outside labour: <b>{n_out}</b></div>'
                if lb == "Total Employees" else "")
@@ -3274,11 +3332,11 @@ if page == "Dashboard":
     st.write("")
     c1, c2 = st.columns(2)
     c1.markdown('<div class="card"><div class="ttl">Attendance Overview</div>' + donut(
-        [("Present", pr, "#2e7d4f"), ("Absent", ab, "#d64933"), ("On Leave", lv, "#f0b429"),
-         ("Not marked", nm, "#cfd8d2")], pr, "Present") + "</div>", unsafe_allow_html=True)
-    lvs = q("SELECT status FROM leaves WHERE start<=? AND \"end\">=?", (str(me), str(m1))).status
+        [("Present", pr, "#2e7d4f"), ("Absent", ab, "#d64933"), ("On Leave", lv, "#f0b429")] +
+        ([] if info_ else [("Not marked", nm, "#cfd8d2")]), pr, "Present") + "</div>", unsafe_allow_html=True)
+    lvs = q("SELECT status FROM leaves WHERE start<=? AND \"end\">=?", ((info_["hi"], info_["lo"]) if info_ else (str(me), str(m1)))).status
     L = lambda x: int((lvs == x).sum())
-    c2.markdown('<div class="card"><div class="ttl">Leave Overview (this month)</div>' + donut(
+    c2.markdown(f'<div class="card"><div class="ttl">Leave Overview ({"selected period" if info_ else "this month"})</div>' + donut(
         [("Approved", L("Approved"), "#2e7d4f"), ("Pending", L("Pending"), "#f0b429"),
          ("Rejected", L("Rejected"), "#d64933")], len(lvs), "Total") + "</div>", unsafe_allow_html=True)
     st.write("")
@@ -3291,9 +3349,11 @@ if page == "Dashboard":
     mx = max(v for _, v in vals) or 1
     bars = "".join(f'<div><small style="font-size:10px;font-weight:700;color:#ff2e93;white-space:nowrap">{v:,.0f}</small><span style="height:{v / mx * 70:.0f}%"></span>{l}</div>'
                    for l, v in vals)
+    big = info_["net"] if info_ else vals[-1][1]
+    blab = (f"Net payroll {plab}" if info_ else "Net payroll this month") + " (by company pay cycle)" * (dmode != "custom")
     st.markdown(f'<div class="card"><div class="ttl">Monthly Payroll Summary (last 12 months)</div>'
-                f'<small>Net payroll this month (by company pay cycle)</small>'
-                f'<div style="font-size:26px;font-weight:700">{vals[-1][1]:,.0f} {cur_}</div>'
+                f'<small>{blab}</small>'
+                f'<div style="font-size:26px;font-weight:700">{big:,.0f} {cur_}</div>'
                 f'<div class="bars">{bars}</div></div>', unsafe_allow_html=True)
     st.write("")
     if len(e):
