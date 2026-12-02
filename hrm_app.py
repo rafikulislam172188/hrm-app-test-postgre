@@ -58,7 +58,7 @@ st.markdown("""<style>
 [data-testid="stSidebar"] *{color:#e8f5ec !important}
 [data-testid="stSidebar"] .stButton button{background:transparent;border:1px solid #6fae8a}
 .card{background:#fff;color:#1b2b22;border-radius:14px;padding:16px 18px;box-shadow:0 2px 10px rgba(20,71,47,.08)}
-.kpi{display:flex;align-items:center;gap:14px}
+.kpi{display:flex;align-items:center;gap:14px;min-height:92px;box-sizing:border-box}
 .kpi .ic{font-size:24px;width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center}
 .kpi .lb{font-size:13px;color:#6b7c72}
 .kpi .v{font-size:28px;font-weight:700}
@@ -109,8 +109,8 @@ for _k, _c in _COL.items():
         _css += (f'{_s}{{background:{_c};border-radius:14px;padding:10px 12px 12px;box-shadow:0 2px 6px rgba(0,0,0,.14)}}'
                  f'{_s} label p{{color:#fff !important;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em}}'
                  f'{_s} [data-baseweb="tag"]{{background-color:{_c} !important;color:#fff !important}}')
-_css += ('.st-key-dashf{margin-top:-3.8rem;margin-bottom:-.6rem}'
-         '[data-testid="stElementContainer"]:has(.cb-tm) + [data-testid="stElementContainer"],.element-container:has(.cb-tm) + .element-container{padding:3px 8px 5px !important;border-radius:10px !important}'
+_css += ('.st-key-dashf{margin-bottom:-.4rem}'
+         '[data-testid="stElementContainer"]:has(.cb-tm) + [data-testid="stElementContainer"],.element-container:has(.cb-tm) + .element-container{padding:3px 8px 5px !important;border-radius:10px !important;min-height:62px !important;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}'
          '.st-key-dashf [data-testid="stWidgetLabel"]{min-height:0 !important;margin-bottom:0 !important}'
          '.st-key-dashf label p{font-size:10px !important;margin:0 !important}'
          '.st-key-dashf [data-baseweb="select"]>div,.st-key-dashf [data-baseweb="input"]{min-height:28px !important}'
@@ -3285,8 +3285,9 @@ if page == "Dashboard":
         'animation:mqmove 18s linear infinite}'
         '@keyframes mqmove{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}</style>'
         f'<div class="mq"><span>{html.escape(str(S("marquee_text")))}</span></div>', unsafe_allow_html=True)
+    st.header("Dashboard")
     with st.container(key="dashf"):          # compact tomato filter boxes, pulled up into the top margin
-        cc_ = st.columns([0.9, 0.5, 0.85, 0.75, 0.75, 1.6])
+        cc_ = st.columns([1, 1, 1, 1, 1, 1.2])
         for c_ in cc_[:5]:
             c_.markdown('<span class="cb cb-tm"></span>', unsafe_allow_html=True)
         dmo = cc_[0].selectbox("Show", ["Today (all employees)"] + MONTHS, index=0, key="dash_mo")
@@ -3296,7 +3297,6 @@ if page == "Dashboard":
         if dcu:
             dd1 = cc_[3].date_input("From", today().replace(day=1), key="dash_a")
             dd2 = cc_[4].date_input("To", today(), key="dash_b")
-    st.header("Dashboard")
     show_dups()
     e = emp_df()
     t = str(today())
@@ -3336,7 +3336,7 @@ if page == "Dashboard":
     kp = [("👥", "Total Employees", n, "#e3f4e8"), ("🧍", "Present" + (dday or " Today"), pr, "#e3f4e8"),
           ("🌴", "On Leave" + dday, lv, "#fdf1d6"), ("🚫", "Absent" + dday, ab, "#fbe3df")]
     for col_, (ic, lb, v, bg) in zip(st.columns(4), kp):
-        sub = (f'<div class="lb" style="margin-top:2px">Company labour: <b>{n_co}</b><br>Outside labour: <b>{n_out}</b></div>'
+        sub = (f'<div class="lb" style="margin-top:2px;white-space:nowrap">Company: <b>{n_co}</b> &nbsp;|&nbsp; Outside: <b>{n_out}</b></div>'
                if lb == "Total Employees" else "")
         col_.markdown(f'<div class="card kpi"><div class="ic" style="background:{bg}">{ic}</div>'
                       f'<div><div class="lb">{lb}</div><div class="v">{v}</div>{sub}</div></div>',
