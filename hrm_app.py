@@ -110,11 +110,11 @@ for _k, _c in _COL.items():
                  f'{_s} label p{{color:#fff !important;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em}}'
                  f'{_s} [data-baseweb="tag"]{{background-color:{_c} !important;color:#fff !important}}')
 _css += ('.st-key-dashh{margin-top:-3.6rem}.st-key-dashh h2,.st-key-dashh h1{padding-bottom:.2rem !important}.st-key-dashf{margin-bottom:-.6rem}'
-         '[data-testid="stElementContainer"]:has(.cb-tm) + [data-testid="stElementContainer"],.element-container:has(.cb-tm) + .element-container{padding:2px 6px 3px !important;border-radius:8px !important;min-height:48px !important;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}'
+         '[data-testid="stElementContainer"]:has(.cb-tm) + [data-testid="stElementContainer"],.element-container:has(.cb-tm) + .element-container{padding:2px 6px 3px !important;border-radius:8px !important;min-height:52px !important;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}'
          '.st-key-dashf [data-testid="stWidgetLabel"]{min-height:0 !important;margin-bottom:0 !important}'
          '.st-key-dashf label p{font-size:9px !important;margin:0 !important}'
-         '.st-key-dashf [data-baseweb="select"]>div,.st-key-dashf [data-baseweb="input"]{min-height:24px !important}'
-         '.st-key-dashf [data-baseweb="select"] *,.st-key-dashf input{font-size:11px !important}'
+         '.st-key-dashf [data-baseweb="select"]>div,.st-key-dashf [data-baseweb="input"]{min-height:28px !important}'
+         '.st-key-dashf [data-baseweb="select"] *,.st-key-dashf input{font-size:13px !important;font-weight:700 !important}.st-key-dashf [data-testid="stCheckbox"] label:hover,.st-key-dashf [data-testid="stCheckbox"] label:hover *{background:transparent !important;color:#fff !important}.st-key-dashf [data-testid="stCheckbox"] label p{font-size:11px !important}'
          '.st-key-dashf [data-testid="stCheckbox"]{margin:0 !important;min-height:0 !important}')
 st.markdown("<style>" + _css + "</style>", unsafe_allow_html=True)
 
@@ -950,6 +950,16 @@ def dbox(col, label, value, key):
 
 
 YEARS = list(range(1900, 2051))      # every Year box in the software: 1900 - 2050
+
+
+def year_opts(key):
+    """Year list 1900-2050 that STARTS at the year chosen now (the open list shows it first, earlier years come after 2050)."""
+    y = st.session_state.get(key)
+    if y not in YEARS:
+        y = min(max(today().year, 1900), 2050)
+    i = YEARS.index(y)
+    return YEARS[i:] + YEARS[:i]
+
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
 
@@ -1004,7 +1014,7 @@ def pay_filters(key):
     td = today()
     c = st.columns([1, 0.8, 1.1, 1, 1])
     mo = dsel(c[0], "For the month of", MONTHS, td.month - 1, key + "_mo")
-    yr = dsel(c[1], "Year", YEARS, YEARS.index(min(max(td.year, 1900), 2050)), key + "_yr")
+    yr = dsel(c[1], "Year", year_opts(key + "_yr"), 0, key + "_yr")
     custom = c[2].checkbox("Use custom dates", key=key + "_cu")
     if custom:
         d1, d2 = dbox(c[3], "From", td.replace(day=1), key + "a"), dbox(c[4], "To", td, key + "b")
@@ -3292,7 +3302,7 @@ if page == "Dashboard":
         for c_ in cc_[:5]:
             c_.markdown('<span class="cb cb-tm"></span>', unsafe_allow_html=True)
         dmo = cc_[0].selectbox("Show", ["Today (all employees)"] + MONTHS, index=0, key="dash_mo")
-        dyr = cc_[1].selectbox("Year", YEARS, index=YEARS.index(min(max(today().year, 1900), 2050)), key="dash_yr")
+        dyr = cc_[1].selectbox("Year", year_opts("dash_yr"), index=0, key="dash_yr")
         dcu = cc_[2].checkbox("Use custom dates", key="dash_cu")
         dd1 = dd2 = None
         if dcu:
