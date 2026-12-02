@@ -3450,10 +3450,12 @@ elif page == "Employees":
                 st.rerun()
     with st.expander("📥 Bulk import employees (Excel / CSV)"):
         _import_employees()
-    showall = st.checkbox("Show deactivated employees too", key="emp_all")
+    n_act_, n_dea_ = len(emp_df(True)), len(emp_df(False))
+    lst_ = st.radio("Employee list", [f"✅ Active list ({n_act_})", f"⛔ Deactive list ({n_dea_})"], horizontal=True, key="emp_list")
+    is_dea = lst_.startswith("⛔")
     f = filters("emp")
-    df = apply_f(emp_df(None if showall else True), *f[2:]).drop(columns=["id", "company_id", "dept_id", "sponsor_id"])
-    df["status"] = df.active.map({1: "Active", 0: "Deactivated"})
+    df = apply_f(emp_df(False if is_dea else True), *f[2:]).drop(columns=["id", "company_id", "dept_id", "sponsor_id"])
+    df["status"] = df.active.map({1: "Active", 0: "Deactive"})
     df["monthly_basic_rate"], df["hr_rate"] = df.rate.where(df.pay_type == "Monthly", 0), df.rate.where(df.pay_type == "Hourly", 0)
     df["current_basic"] = [eff_rate(r_, j_, today()) if p_ == "Monthly" else 0 for r_, j_, p_ in zip(df.rate, df.join_date, df.pay_type)]
     df = df.rename(columns={"id_no": "iqama_id"})[["code", "name", "status", "join_date", "iqama_id", "passport_no", "company", "section",
@@ -3461,17 +3463,18 @@ elif page == "Employees":
                                                    "hr_rate", "ot_rate", "food_allow", "special_allow", "other_allow",
                                                    "bill_rate", "nationality", "phone", "id_expiry"]]
     tbl(df)
-    download(df, "employees", hdr_of(*f[:7]))
+    download(df, "employees_deactive" if is_dea else "employees", hdr_of(*f[:7]))
     if len(df):
-        x = st.selectbox("Deactivate employee", df.code + " - " + df["name"])
-        if st.button("Deactivate"):
-            q("UPDATE employees SET active=0 WHERE code=?", (x.split(" - ")[0],), fetch=False); st.rerun()
-        st.caption("Deactivated staff keep all history and reports but no longer appear in the running attendance sheet and lists.")
-    inact = emp_df(False)
-    if len(inact):
-        y = st.selectbox("Reactivate employee", ["—"] + (inact.code + " - " + inact["name"]).tolist(), key="emp_re")
-        if y != "—" and st.button("Reactivate", key="emp_re_b"):
-            q("UPDATE employees SET active=1 WHERE code=?", (y.split(" - ")[0],), fetch=False); st.rerun()
+        who_ = st.multiselect("Choose employee(s) to Activate" if is_dea else "Choose employee(s) to Deactivate",
+                              (df.code + " - " + df["name"]).tolist(), key="emp_pick_" + ("d" if is_dea else "a"))
+        if st.button("✅ Activate (move to Active list)" if is_dea else "⛔ Deactivate (move to Deactive list)", key="emp_act_btn") and who_:
+            for x in who_:
+                q("UPDATE employees SET active=? WHERE code=?", (1 if is_dea else 0, x.split(" - ")[0]), fetch=False)
+            st.session_state["flash_emp"] = f"{len(who_)} employee(s) " + ("activated - now in the Active list" if is_dea else "deactivated - now in the Deactive list")
+            st.rerun()
+        if not is_dea:
+            st.caption("Deactive staff keep all history and reports but no longer appear in the running attendance sheet and lists. "
+                       "They stay in the Deactive list until you Activate them again.")
 
 # ---------------- Transfer
 elif page == "Transfer":
@@ -3669,7 +3672,8 @@ elif page == "Commission":
               (person.strip(), phone, idf(cm, sco), idf(ds, sse), idf(sp, ssp), float(crate), cnote), fetch=False)
             st.session_state["comv"], st.session_state["flash_com"] = cv + 1, f"Added {person.strip()}"
             st.rerun()
-        tbl(q("""SELECT k.id, k.person, k.phone, c.name AS company, d.name AS section, s.name AS sponsor, k.rate, k.note, k.active
+        tbl(q("""SELECT k.id, k.person, k.phone, c.name AS company, d.name AS section, s.name AS sponsor, k.rate, k.note,
+            CASE WHEN k.active=1 THEN 'Active' ELSE 'Deactive' END AS active
             FROM commissions k LEFT JOIN companies c ON c.id=k.company_id LEFT JOIN departments d ON d.id=k.dept_id
             LEFT JOIN sponsors s ON s.id=k.sponsor_id ORDER BY k.person"""), False)
     with t2:
@@ -4616,17 +4620,20 @@ CAN_DELETE = ("Admin",)         # roles that can delete (change here if you want
 
 
 def manage(table, sql, params=(), edit=(), fks=None, selects=None, hide=(), used_in=(), cascade=(), key="m",
-           after_upd=None, before_del=None, guard=None, flt=None, cols=None, post=None, check_upd=None, otcol=None):
+           after_upd=None, before_del=None, guard=None, flt=None, cols=None, post=None, check_upd=None, otcol=None, labels=None):
     """Inline Edit + Delete grid for any table. `sql` must return `id` plus the columns to show."""
     can_e, can_d = _CAN_E, _CAN_D
     if not (can_e or can_d):
         return
     if st.session_state.get("flash"):
         st.success(st.session_state.pop("flash"))
-    fks, selects = fks or {}, selects or {}
+    fks, selects, labels = fks or {}, selects or {}, labels or {}
     df = q(sql, params)
     if post is not None and not df.empty:
         df = post(df)
+    for c_, m_ in labels.items():            # show words (Active / Deactive) instead of 1 / 0 - turned back when saved
+        if c_ in df.columns:
+            df[c_] = df[c_].map(lambda v, m_=m_: m_.get(int(v), v) if not pd.isna(v) else v)
     dcols = date_cols(df)
     for c in dcols:
         df[c] = df[c].map(lambda v: dmy(v) if str(v) not in EMPTY else v)
@@ -4674,7 +4681,7 @@ def manage(table, sql, params=(), edit=(), fks=None, selects=None, hide=(), used
     for c, t in lk.items():
         cfg[c] = st.column_config.SelectboxColumn(options=[""] + t.name.tolist())
     for c, o in selects.items():
-        cfg[c] = st.column_config.SelectboxColumn(options=o)
+        cfg[c] = st.column_config.SelectboxColumn(options=[labels[c][v] for v in o] if c in labels else o)
     editable = (list(edit) + list(fks)) if can_e else []
     if can_d:
         editable.append("Delete")
@@ -4711,6 +4718,8 @@ def manage(table, sql, params=(), edit=(), fks=None, selects=None, hide=(), used
                     sets[fks[c][0]] = int(m.iloc[0]) if len(m) else None
                 else:
                     val = None if pd.isna(a) else (a.item() if hasattr(a, "item") else a)
+                    if c in labels and val is not None:
+                        val = next((k_ for k_, w_ in labels[c].items() if w_ == val), val)
                     if c == otcol:
                         t_ = str(val or "").strip().lower()
                         if t_ in ("", "auto", "0", "no ot", "no", "-1", "none"):
@@ -4822,7 +4831,7 @@ if (_CAN_E or _CAN_D) and page in ("Commission", "Settings", "Employees", "Trans
                fks={"company": ("company_id", "companies"), "section": ("dept_id", "departments"),
                     "sponsor": ("sponsor_id", "sponsors")},
                selects={"labour_type": ["Company", "Outside"], "pay_type": ["Monthly", "Hourly"],
-                        "pay_mode": ["Bank", "Cash", "Both"], "active": [1, 0]},
+                        "pay_mode": ["Bank", "Cash", "Both"], "active": [1, 0]}, labels={"active": {1: "Active", 0: "Deactive"}},
                cascade=[("attendance", "emp_id"), ("leaves", "emp_id"), ("adjustments", "emp_id"), ("costs", "emp_id"), ("transfers", "emp_id"), ("emp_rates", "emp_id"), ("emp_rate_hist", "emp_id")],
                key="emp", flt="xemp", otcol="ot_rate",
                check_upd=lambda r, o: next(iter(emp_conflicts(
@@ -4904,7 +4913,7 @@ if (_CAN_E or _CAN_D) and page in ("Commission", "Settings", "Employees", "Trans
             FROM commissions k LEFT JOIN companies c ON c.id=k.company_id LEFT JOIN departments d ON d.id=k.dept_id
             LEFT JOIN sponsors s ON s.id=k.sponsor_id ORDER BY k.person""", edit=["person", "phone", "rate", "note", "active"],
                fks={"company": ("company_id", "companies"), "section": ("dept_id", "departments"),
-                    "sponsor": ("sponsor_id", "sponsors")}, selects={"active": [1, 0]}, key="com")
+                    "sponsor": ("sponsor_id", "sponsors")}, selects={"active": [1, 0]}, labels={"active": {1: "Active", 0: "Deactive"}}, key="com")
         st.caption("Active 1 = counted in the report, 0 = paused. Empty Company / Section / Kofil = no limit.")
 
     elif page == "Settings":
