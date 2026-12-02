@@ -1863,7 +1863,7 @@ PAY_GROUPS = [
     ("Attendance Details", ["Days", "Leave", "Return", "Absent", "No Work", "Normal Hrs", "OT Hrs", "Wknd Hrs", "Hol Hrs", "Total Hrs"]),
     ("Salary Details", ["Basic", "Food", "Sp. Allow", "Other Allow", "OT Pay", "Wknd OT", "Hol Pay", "Ex Days", "Ex.hrs Pay",
                         "Bonus", "Advance", "Ab. Ded", "Deduction", "Net", "Net Amt."]),
-    ("Remarks", ["Bank", "Cash", "Empl. Signature", "Emp. Finger", "W.Place"])]
+    ("Remarks", ["Bank", "Cash", "Employee Signature", "Emp. Finger", "W.Place"])]
 _PGROUP = {c: g for g, cs in PAY_GROUPS for c in cs}
 
 
@@ -2641,7 +2641,7 @@ def view_pay(p):
         d[c] = d[c].where(d[c] != 0, "")
     d = sign(d)
     d = d.rename(columns={"Monthly Basic Rate": "Monthly Basic", "Special Allow": "Sp. Allow", "Absent Ded": "Ab. Ded",
-                          "Signature": "Empl. Signature", "Finger": "Emp. Finger", "Net": "Net Amt."})
+                          "Signature": "Employee Signature", "Finger": "Emp. Finger", "Net": "Net Amt."})
     d["W.Place"] = p["W.Place"].values if "W.Place" in p.columns else ""   # always shown; filled only for workers who worked at 2 / 3 places
     return d
 
