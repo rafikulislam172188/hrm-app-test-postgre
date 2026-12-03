@@ -3172,11 +3172,18 @@ def _import_employees():
     st.download_button("⬇ Download template", pd.DataFrame(columns=T).to_csv(index=False), "employee_template.csv")
     st.caption("Labour Type: Company / Outside. Pay Type: Monthly / Hourly. Pay Mode: Bank / Cash / Both (Both: Bank Amount = the part paid by bank, the rest is Cash). "
                "Companies, sections and sponsors are created automatically. Same Code = update.")
-    up = st.file_uploader("Upload .xlsx or .csv", type=["xlsx", "csv"])
+    _res = st.session_state.pop("empimp_res", None)           # result of the last import (the file box is emptied after importing)
+    if _res:
+        st.success(f"Imported / updated {_res[0]} employees")
+        if _res[1]:
+            st.error(f"🚫 {len(_res[1])} row(s) NOT imported - duplicate Code / Iqama ID / Passport no.:")
+            tbl(pd.DataFrame(_res[1]), False)
+    _iv = st.session_state.get("empimp_v", 0)
+    up = st.file_uploader("Upload .xlsx or .csv", type=["xlsx", "csv"], key=f"empimp_up{_iv}")
     if up is not None:
         df = pd.read_csv(up, dtype=str) if up.name.endswith(".csv") else pd.read_excel(up, dtype=str)
         st.dataframe(df.head(20), use_container_width=True)
-        if st.button("Import now"):
+        if st.button("Import now", key=f"empimp_go{_iv}"):
             txt = lambda v: "" if pd.isna(v) else str(v).strip()
             num = lambda v: 0.0 if pd.isna(pd.to_numeric(v, errors="coerce")) else float(v)
             dt = lambda v: "" if pd.isna(pd.to_datetime(v, errors="coerce")) else str(pd.to_datetime(v).date())
@@ -3215,10 +3222,8 @@ def _import_employees():
                               bill_rate=num(r.get("Bill Rate")), join_date=dt(r.get("Join Date")) or str(today()),
                               id_expiry=dt(r.get("ID Expiry"))))
                 n += 1
-            st.success(f"Imported / updated {n} employees")
-            if rej:
-                st.error(f"🚫 {len(rej)} row(s) NOT imported - duplicate Code / Iqama ID / Passport no.:")
-                tbl(pd.DataFrame(rej), False)
+            st.session_state["empimp_res"], st.session_state["empimp_v"] = (n, rej), _iv + 1      # new empty file box
+            st.rerun()
 
 
 # ---------------- Backup & Restore (whole database -> one .zip; works for SQLite and PostgreSQL)
@@ -3386,7 +3391,8 @@ def _backup_ui():
         c[1].download_button("⬇ Download backup", st.session_state["bk_zip"], file_name=st.session_state["bk_name"], mime="application/zip", key="bk_dl")
         st.success(f"Backup ready: {st.session_state['bk_name']} ({len(st.session_state['bk_zip']) / 1024:,.0f} KB). Click Download and keep the file safe.")
     st.markdown("##### ♻ Restore (re-install) a backup")
-    up = st.file_uploader("Choose a backup .zip file", type=["zip"], key="bk_up")
+    bv = st.session_state.get("bk_v", 0)
+    up = st.file_uploader("Choose a backup .zip file", type=["zip"], key=f"bk_up{bv}")
     if up is not None:
         try:
             man, data = read_backup(up.getvalue())
@@ -3397,9 +3403,9 @@ def _backup_ui():
                 ", ".join(f"{t} {n:,}" for t, n in man["tables"].items() if n))
         st.warning("⚠ Restore REPLACES all data that is in the software now with the backup. Anything entered after the backup day is lost. "
                    "A copy of the current data is prepared for you first so you can go back.")
-        ok = st.checkbox("I understand - replace everything with this backup", key="bk_ok")
-        word = st.text_input("Type RESTORE to confirm", key="bk_word")
-        if st.button("♻ Restore now", key="bk_go", disabled=not (ok and word.strip().upper() == "RESTORE")):
+        ok = st.checkbox("I understand - replace everything with this backup", key=f"bk_ok{bv}")
+        word = st.text_input("Type RESTORE to confirm", key=f"bk_word{bv}")
+        if st.button("♻ Restore now", key=f"bk_go{bv}", disabled=not (ok and word.strip().upper() == "RESTORE")):
             with st.spinner("Restoring..."):
                 st.session_state["bk_before"] = make_backup()
                 st.session_state["bk_before_name"] = "hrm_before_restore_" + datetime.now().strftime("%Y-%m-%d_%H%M") + ".zip"
@@ -3409,6 +3415,7 @@ def _backup_ui():
                     st.error(f"Restore failed - nothing was changed. ({ex})")
                     return
             _audit_raw(_who(), "Backup", "all", f"Restored from backup made on {man.get('created', '?')}")
+            st.session_state["bk_v"] = bv + 1      # empty file box, tick and word cleared
             st.session_state["bk_done"] = f"Restored the backup of {man.get('created', '?')}." + (f" Tables not known to this version were skipped: {', '.join(skipped)}." if skipped else "")
             st.rerun()
     if st.session_state.get("bk_done"):
@@ -4663,7 +4670,7 @@ elif page == "Settings":
     st.caption("The logo and these colours are used automatically on the header of EVERY printed page / PDF "
                "(reports, payroll, invoices, payslips). Change them here once - everything follows.")
     lc = st.columns([2, 1, 1])
-    up = lc[0].file_uploader("Company logo (PNG / JPG)", type=["png", "jpg", "jpeg"], key="logo_up")
+    up = lc[0].file_uploader("Company logo (PNG / JPG)", type=["png", "jpg", "jpeg"], key=f"logo_up{st.session_state.get('logo_v', 0)}")
     lpos = lc[1].selectbox("Logo position on the page header", ["Left", "Center", "Right"],
                            ["Left", "Center", "Right"].index(S("logo_pos")) if S("logo_pos") in ("Left", "Center", "Right") else 0)
     lhh = lc[2].number_input("Logo height (pt)", 15, 120, int(float(S("logo_h") or 40)), 5)
@@ -4732,9 +4739,11 @@ elif page == "Settings":
         for k, v in dict(logo_b64=new_logo, logo_t1=lt1, logo_t2=lt2, logo_t3=lt3, logo_pos=lpos, logo_h=lhh, logo_s1=ls1, logo_s2=ls2, logo_s3=ls3, logo_c1=lc1, logo_c1t=lc1t, logo_c2=lc2, logo_c3=lc3, prepared_by=prb, pdf_head_bg=hbg, pdf_head_fg=hfg,
                          pdf_tot_bg=tbg, pdf_tot_fg=tfg, **hdv, **tbv).items():
             q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)), fetch=False)
+        st.session_state["logo_v"] = st.session_state.get("logo_v", 0) + 1      # empty file box again
         st.success("Saved - all new prints use it."); st.rerun()
     if bc[1].button("🗑 Remove logo", key="logo_del"):
         q("INSERT INTO settings(k,v) VALUES('logo_b64','') ON CONFLICT(k) DO UPDATE SET v=''", fetch=False)
+        st.session_state["logo_v"] = st.session_state.get("logo_v", 0) + 1
         st.rerun()
     if S("logo_b64"):
         import base64
