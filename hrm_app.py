@@ -3955,8 +3955,10 @@ elif page == "Setup":
                "Bonus order: worker's rate card (Yes / No) > this section rule > company 'Bonus paid here?'. "
                "Choose 'All sections' to save the same rule for every section of that company at once (a section you add later needs its own rule).")
     x1, x2, x3, x3b, x4 = st.columns([2, 2, 1.5, 1.6, 1])
-    hco = x1.selectbox("Company", ["Select"] + hc_.name.tolist(), key="hv_co") if len(hc_) else None
-    hse = x2.selectbox("Section", ["Select", "All sections"] + hs_.name.tolist(), key="hv_se") if len(hs_) else None
+    if st.session_state.pop("_hv_reset", False):          # after a save the boxes go back to 'Select'
+        st.session_state.pop("hv_co", None), st.session_state.pop("hv_se", None)
+    hco = x1.selectbox("Company", ["Select"] + hc_.name.tolist(), index=0, key="hv_co") if len(hc_) else None
+    hse = x2.selectbox("Section", ["Select", "All sections"] + hs_.name.tolist(), index=0, key="hv_se") if len(hs_) else None
     hmo = x3b.selectbox("Mode", ["Fixed amount", "No bonus"], key="hv_mo")
     ham = x3.number_input("Bonus per month", 0.0, step=10.0, key="hv_am", disabled=hmo == "No bonus")
     x4.write("")
@@ -3967,6 +3969,7 @@ elif page == "Setup":
             q("INSERT INTO heavy_allow(company_id, dept_id, amount, mode) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET amount=excluded.amount, mode=excluded.mode",
               (int(hc_[hc_.name == hco].id.iloc[0]), int(sid_), 0.0 if hmo == "No bonus" else float(ham),
                "No bonus" if hmo == "No bonus" else "Amount"), fetch=False)
+        st.session_state["_hv_reset"] = True
         st.rerun()
     tbl(q("""SELECT c.name AS company, d.name AS section, COALESCE(h.mode,'Amount') AS mode, h.amount AS bonus_per_month FROM heavy_allow h
              LEFT JOIN companies c ON c.id=h.company_id LEFT JOIN departments d ON d.id=h.dept_id ORDER BY c.name, d.name"""), False)
@@ -3979,8 +3982,10 @@ elif page == "Setup":
                "Sections without a rule here keep the company setting. "
                "Choose 'All sections' to save the same rule for every section of that company at once (a section you add later needs its own rule).")
     e1, e2, e3, e4, e5 = st.columns([2, 2, 2, 1.2, 1])
-    eco = e1.selectbox("Company", ["Select"] + hc_.name.tolist(), key="ex_co") if len(hc_) else None
-    ese = e2.selectbox("Section", ["Select", "All sections"] + hs_.name.tolist(), key="ex_se") if len(hs_) else None
+    if st.session_state.pop("_ex_reset", False):
+        st.session_state.pop("ex_co", None), st.session_state.pop("ex_se", None)
+    eco = e1.selectbox("Company", ["Select"] + hc_.name.tolist(), index=0, key="ex_co") if len(hc_) else None
+    ese = e2.selectbox("Section", ["Select", "All sections"] + hs_.name.tolist(), index=0, key="ex_se") if len(hs_) else None
     emo = e3.selectbox("Mode", ["Off", "Instead of OT", "Plus OT"], key="ex_mo")
     ehr = e4.number_input("N hours", 1.0, 24.0, 10.0, key="ex_hr")
     e5.write("")
@@ -3990,6 +3995,7 @@ elif page == "Setup":
         for sid_ in (hs_.id.tolist() if ese == "All sections" else [hs_[hs_.name == ese].id.iloc[0]]):      # 'All sections' = one rule for every section of the company
             q("INSERT INTO exh_rules(company_id, dept_id, mode, hours) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET mode=excluded.mode, hours=excluded.hours",
               (int(hc_[hc_.name == eco].id.iloc[0]), int(sid_), emo, float(ehr)), fetch=False)
+        st.session_state["_ex_reset"] = True
         st.rerun()
     tbl(q("""SELECT c.name AS company, d.name AS section, x.mode, x.hours FROM exh_rules x
              LEFT JOIN companies c ON c.id=x.company_id LEFT JOIN departments d ON d.id=x.dept_id ORDER BY c.name, d.name"""), False)
