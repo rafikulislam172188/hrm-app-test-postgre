@@ -3608,7 +3608,7 @@ elif page == "Employees":
     if st.session_state.get("flash_emp"):
         st.success(st.session_state.pop("flash_emp"))
     cm, ds, sp = q("SELECT * FROM companies"), q("SELECT * FROM departments"), q("SELECT * FROM sponsors")
-    pick = lambda t, n: None if n == "-" else int(t[t.name == n].id.iloc[0])
+    pick = lambda t, n: None if n in ("-", "Select") else int(t[t.name == n].id.iloc[0])
     v = st.session_state.get("empv", 0)
     with st.expander("➕ Add employee  (Code, Iqama ID and Passport no. must be unique)"):
         c = st.columns(4)
@@ -3616,9 +3616,9 @@ elif page == "Employees":
         nat, idn = c[2].text_input("Nationality", key=f"e3{v}"), c[3].text_input("ID / Iqama no.", key=f"e4{v}")
         c = st.columns(4)
         pas = c[0].text_input("Passport no.", key=f"e5{v}")
-        co = c[1].selectbox("Client company", ["-"] + cm.name.tolist(), key=f"e6{v}")
-        sec = c[2].selectbox("Section", ["-"] + ds.name.tolist(), key=f"e7{v}")
-        spn = c[3].selectbox("Sponsor / Kofil", ["-"] + sp.name.tolist(), key=f"e8{v}")
+        co = c[1].selectbox("Client company", ["Select"] + cm.name.tolist(), key=f"e6{v}")
+        sec = c[2].selectbox("Section", ["Select"] + ds.name.tolist(), key=f"e7{v}")
+        spn = c[3].selectbox("Sponsor / Kofil", ["Select"] + sp.name.tolist(), key=f"e8{v}")
         c = st.columns(4)
         lt = c[0].selectbox("Labour type", ["Company", "Outside"], key=f"e9{v}")
         pt = c[1].selectbox("Pay type", ["Monthly", "Hourly"], key=f"e10{v}")
@@ -3783,43 +3783,46 @@ elif page == "Transfer":
         if not len(cm):
             st.info("Add a company in Setup first.")
         else:
-            rco = st.selectbox("Company", cm.name.tolist(), key="rc_co")
-            cid_ = int(cm[cm.name == rco].id.iloc[0])
-            cur = q("""SELECT e.code AS Code, e.name AS Name, r.basic AS Basic, r.food AS Food, r.ot_rate AS "OT Rate", r.special AS "Special Allow",
-                              COALESCE(r.bonus,'') AS Bonus FROM emp_rates r JOIN employees e ON e.id=r.emp_id WHERE r.company_id=? ORDER BY e.code""", (cid_,))
-            for c_ in ("Basic", "Food", "OT Rate", "Special Allow"):
-                cur[c_] = pd.to_numeric(cur[c_], errors="coerce")
-            st.markdown(f"**Cards at {rco}: {len(cur)}**  (add a row at the bottom: type the worker's Code)")
-            ed = st.data_editor(cur, num_rows="dynamic", hide_index=True, disabled=["Name"], column_config=_CARD_CFG, use_container_width=True,
-                                key=f"rc_ed{cid_}_{rv}")
-            if st.button("💾 Save rate cards", key=f"rc_sv{rv}"):
-                allr, done, bad, keep = emp_df(), 0, [], set()
-                for _, rw in ed.iterrows():
-                    code = "" if pd.isna(rw["Code"]) else str(rw["Code"]).strip()
-                    if not code:
-                        continue
-                    er = allr[allr.code == code]
-                    if er.empty:
-                        bad.append(code)
-                        continue
-                    keep.add(code)
-                    card_save(int(er.id.iloc[0]), cid_, rw["Basic"], rw["Food"], rw["OT Rate"], rw["Special Allow"], rw["Bonus"])
-                    done += 1
-                for code in set(cur.Code) - keep:
-                    er = allr[allr.code == code]
-                    if len(er):
-                        q("DELETE FROM emp_rates WHERE emp_id=? AND company_id=?", (int(er.id.iloc[0]), cid_), fetch=False)
-                if bad:
-                    st.error("Unknown Code (not saved): " + ", ".join(bad))
-                else:
-                    st.session_state["rcv"], st.session_state["flash_rc"] = rv + 1, f"Saved {done} rate card(s) at {rco}"
-                    st.rerun()
+            rco = st.selectbox("Company", ["Select"] + cm.name.tolist(), key="rc_co")
+            if rco == "Select":
+                st.info("Choose a Company to see and edit its rate cards (the Excel import below works for all companies).")
+            else:
+                cid_ = int(cm[cm.name == rco].id.iloc[0])
+                cur = q("""SELECT e.code AS Code, e.name AS Name, r.basic AS Basic, r.food AS Food, r.ot_rate AS "OT Rate", r.special AS "Special Allow",
+                                  COALESCE(r.bonus,'') AS Bonus FROM emp_rates r JOIN employees e ON e.id=r.emp_id WHERE r.company_id=? ORDER BY e.code""", (cid_,))
+                for c_ in ("Basic", "Food", "OT Rate", "Special Allow"):
+                    cur[c_] = pd.to_numeric(cur[c_], errors="coerce")
+                st.markdown(f"**Cards at {rco}: {len(cur)}**  (add a row at the bottom: type the worker's Code)")
+                ed = st.data_editor(cur, num_rows="dynamic", hide_index=True, disabled=["Name"], column_config=_CARD_CFG, use_container_width=True,
+                                    key=f"rc_ed{cid_}_{rv}")
+                if st.button("💾 Save rate cards", key=f"rc_sv{rv}"):
+                    allr, done, bad, keep = emp_df(), 0, [], set()
+                    for _, rw in ed.iterrows():
+                        code = "" if pd.isna(rw["Code"]) else str(rw["Code"]).strip()
+                        if not code:
+                            continue
+                        er = allr[allr.code == code]
+                        if er.empty:
+                            bad.append(code)
+                            continue
+                        keep.add(code)
+                        card_save(int(er.id.iloc[0]), cid_, rw["Basic"], rw["Food"], rw["OT Rate"], rw["Special Allow"], rw["Bonus"])
+                        done += 1
+                    for code in set(cur.Code) - keep:
+                        er = allr[allr.code == code]
+                        if len(er):
+                            q("DELETE FROM emp_rates WHERE emp_id=? AND company_id=?", (int(er.id.iloc[0]), cid_), fetch=False)
+                    if bad:
+                        st.error("Unknown Code (not saved): " + ", ".join(bad))
+                    else:
+                        st.session_state["rcv"], st.session_state["flash_rc"] = rv + 1, f"Saved {done} rate card(s) at {rco}"
+                        st.rerun()
             st.markdown("**Excel**: Code, Company, Basic, Food, OT Rate, Special Allow, Bonus (Yes / No). Empty cell = usual value.")
             allc = q("""SELECT e.code AS Code, c.name AS Company, r.basic AS Basic, r.food AS Food, r.ot_rate AS "OT Rate", r.special AS "Special Allow",
                                COALESCE(r.bonus,'') AS Bonus FROM emp_rates r JOIN employees e ON e.id=r.emp_id JOIN companies c ON c.id=r.company_id
                         ORDER BY c.name, e.code""")
             if allc.empty:
-                allc = pd.DataFrame({"Code": ["E001"], "Company": [rco], "Basic": [1200.0], "Food": [0.0], "OT Rate": [None], "Special Allow": [None], "Bonus": ["No"]})
+                allc = pd.DataFrame({"Code": ["E001"], "Company": [rco if rco != "Select" else cm.name.iloc[0]], "Basic": [1200.0], "Food": [0.0], "OT Rate": [None], "Special Allow": [None], "Bonus": ["No"]})
             xb = io.BytesIO()
             allc.to_excel(xb, index=False)
             u1, u2 = st.columns(2)
@@ -4323,86 +4326,89 @@ elif page == "Payroll":
                 fcm = q("SELECT name FROM companies ORDER BY name").name.tolist()
                 fds = q("SELECT name FROM departments ORDER BY name").name.tolist()
                 fc1, fc2 = st.columns(2)
-                f_co = fc1.selectbox("Company", fcm, key="fz_co")
-                f_se = fc2.selectbox("Section", ["All sections"] + fds, key="fz_se")
-                f_ok = st.checkbox(f"I have checked the salary sheet - finalize {f_co} / {f_se} for {ym_}", key="fz_ck")
-                if f_ok and st.button("🔒 Finalize now", key="fz_go"):
-                    win_ = st.session_state.get("_win_pay") or []
-                    cur_ = calc_multi("pay", min(w[0] for w in win_), max(w[1] for w in win_), [] if f_se == "All sections" else [f_se], (), (), (), [f_co], "", True)
-                    done_ = set(q("SELECT code FROM payroll_final2 WHERE ym=?", (ym_,))["code"])
-                    new_ = cur_[~cur_.Code.isin(done_)]
-                    stamp_ = str(datetime.now())[:16]
-                    for rw_ in new_.astype(object).where(new_.notna(), None).to_dict("records"):
-                        q("INSERT INTO payroll_final2(ym,code,company,section,data,by_user,at_time) VALUES(?,?,?,?,?,?,?) ON CONFLICT(ym, code) DO NOTHING",
-                          (ym_, str(rw_["Code"]), str(rw_.get("Company") or ""), str(rw_.get("Section") or ""), json.dumps(rw_, default=str),
-                           st.session_state.user, stamp_), fetch=False)
-                    _act("Payroll finalized", f"{ym_} | {f_co} / {f_se} | {len(new_)} workers | Net {new_.Net.sum():,.2f}", "payroll")
-                    st.session_state["fz_flash"] = f"Finalized {len(new_)} worker(s) of {f_co} / {f_se}" + (f" ({len(cur_) - len(new_)} were already frozen)" if len(cur_) > len(new_) else "")
-                    st.rerun()
-                if len(un_):
-                    st.markdown("---")
-                    st.markdown("**🔄 Update frozen figures from the current data**")
-                    st.caption("Nothing is deleted and nothing changes by itself. Press 'Show differences' to see which frozen workers would change, tick the ones you really want to update "
-                               "and apply. The old figures of an updated worker are kept (Payroll history below).")
-                    if st.button("🔍 Show differences", key="fz_diff"):
-                        st.session_state["fz_diff_on"] = (ym_, f_co, f_se)
-                    if st.session_state.get("fz_diff_on") == (ym_, f_co, f_se):
+                f_co = fc1.selectbox("Company", ["Select"] + fcm, key="fz_co")
+                f_se = fc2.selectbox("Section", ["Select", "All sections"] + fds, key="fz_se")
+                if f_co == "Select" or f_se == "Select":
+                    st.info("Choose the Company and the Section (or All sections) first.")
+                else:
+                    f_ok = st.checkbox(f"I have checked the salary sheet - finalize {f_co} / {f_se} for {ym_}", key="fz_ck")
+                    if f_ok and st.button("🔒 Finalize now", key="fz_go"):
                         win_ = st.session_state.get("_win_pay") or []
-                        liv_ = calc_multi("pay", min(w[0] for w in win_), max(w[1] for w in win_), [] if f_se == "All sections" else [f_se], (), (), (), [f_co], "", True, live=True)
-                        fr_ = q("SELECT code, data FROM payroll_final2 WHERE ym=? AND company=?" + ("" if f_se == "All sections" else " AND section=?"),
-                                (ym_, f_co) if f_se == "All sections" else (ym_, f_co, f_se))
-                        liv_i = {str(r_["Code"]): r_ for r_ in liv_.astype(object).where(liv_.notna(), None).to_dict("records")}
-                        rows_ = []
-                        for c_, d_ in zip(fr_["code"], fr_["data"]):
-                            old_ = json.loads(d_)
-                            new_ = liv_i.get(str(c_))
-                            if new_ is None:
-                                rows_.append({"Update": False, "Code": c_, "Name": old_.get("Name"), "Changed": "(not in the current sheet)", "Net frozen": old_.get("Net"), "Net now": None, "Difference": None})
-                                continue
-                            ch_ = [k for k, v in old_.items() if isinstance(v, (int, float)) and isinstance(new_.get(k), (int, float)) and abs(v - new_[k]) > 0.004]
-                            if ch_:
-                                rows_.append({"Update": True, "Code": c_, "Name": old_.get("Name"), "Changed": ", ".join(ch_), "Net frozen": old_.get("Net"),
-                                              "Net now": new_.get("Net"), "Difference": round((new_.get("Net") or 0) - (old_.get("Net") or 0), 2)})
-                        if not rows_:
-                            st.info(f"No difference: the {len(fr_)} frozen worker(s) of {f_co} / {f_se} have exactly the same figures as the current data, so there is nothing to update."
-                                    if len(fr_) else f"Nothing is frozen for {f_co} / {f_se}. Choose the company and section that appear in the 'FINALIZED' list above.")
-                        else:
-                            ed_f = st.data_editor(pd.DataFrame(rows_), hide_index=True, use_container_width=True, disabled=["Code", "Name", "Changed", "Net frozen", "Net now", "Difference"], key="fz_ed")
-                            pick_ = [str(c_) for c_, u_ in zip(ed_f.Code, ed_f.Update) if u_ and str(c_) in liv_i]
-                            ap_ck = st.checkbox(f"Yes, update {len(pick_)} worker(s) with the current figures", key="fz_ap_ck")
-                            if st.button("✅ Apply update", key="fz_ap", disabled=not ap_ck) and ap_ck:
-                                stamp_ = str(datetime.now())[:16]
-                                for c_ in pick_:
-                                    o_ = q("SELECT data, by_user, at_time FROM payroll_final2 WHERE ym=? AND code=?", (ym_, c_))
-                                    q("INSERT INTO payroll_final_hist(ym,code,data,by_user,at_time,replaced_by,replaced_at) VALUES(?,?,?,?,?,?,?)",
-                                      (ym_, c_, o_["data"][0], o_["by_user"][0], o_["at_time"][0], st.session_state.user, stamp_), fetch=False)
-                                    q("UPDATE payroll_final2 SET data=?, by_user=?, at_time=? WHERE ym=? AND code=?",
-                                      (json.dumps(liv_i[c_], default=str), st.session_state.user, stamp_, ym_, c_), fetch=False)
-                                _act("Payroll updated", f"{ym_} | {f_co} / {f_se} | {len(pick_)} workers", "payroll")
-                                st.session_state.pop("fz_diff_on", None)
-                                st.session_state["fz_flash"] = f"Updated {len(pick_)} worker(s). Old figures are kept in the history."
-                                st.rerun()
-                    if role == "Admin":
+                        cur_ = calc_multi("pay", min(w[0] for w in win_), max(w[1] for w in win_), [] if f_se == "All sections" else [f_se], (), (), (), [f_co], "", True)
+                        done_ = set(q("SELECT code FROM payroll_final2 WHERE ym=?", (ym_,))["code"])
+                        new_ = cur_[~cur_.Code.isin(done_)]
+                        stamp_ = str(datetime.now())[:16]
+                        for rw_ in new_.astype(object).where(new_.notna(), None).to_dict("records"):
+                            q("INSERT INTO payroll_final2(ym,code,company,section,data,by_user,at_time) VALUES(?,?,?,?,?,?,?) ON CONFLICT(ym, code) DO NOTHING",
+                              (ym_, str(rw_["Code"]), str(rw_.get("Company") or ""), str(rw_.get("Section") or ""), json.dumps(rw_, default=str),
+                               st.session_state.user, stamp_), fetch=False)
+                        _act("Payroll finalized", f"{ym_} | {f_co} / {f_se} | {len(new_)} workers | Net {new_.Net.sum():,.2f}", "payroll")
+                        st.session_state["fz_flash"] = f"Finalized {len(new_)} worker(s) of {f_co} / {f_se}" + (f" ({len(cur_) - len(new_)} were already frozen)" if len(cur_) > len(new_) else "")
+                        st.rerun()
+                    if len(un_):
                         st.markdown("---")
-                        st.markdown("**🗑 Permanently delete frozen figures (Admin only)**")
-                        st.caption("For test data or a real mistake: removes the frozen figures of the chosen Company / Section for this month AND their history, for good. "
-                                   "The workers' attendance etc. are not touched - their sheet is calculated live again. This cannot be undone.")
-                        sel_ = q("SELECT code FROM payroll_final2 WHERE ym=? AND company=?" + ("" if f_se == "All sections" else " AND section=?"),
-                                 (ym_, f_co) if f_se == "All sections" else (ym_, f_co, f_se))["code"].tolist()
-                        st.write(f"{len(sel_)} frozen worker(s) in {f_co} / {f_se} for {ym_}.")
-                        del_ck = st.checkbox(f"Yes, delete the frozen figures of {len(sel_)} worker(s) permanently", key="fz_del_ck") if sel_ else False
-                        if sel_ and st.button("🗑 Delete permanently", key="fz_del", disabled=not del_ck) and del_ck:
-                            for c_ in sel_:
-                                q("DELETE FROM payroll_final2 WHERE ym=? AND code=?", (ym_, c_), fetch=False)
-                                q("DELETE FROM payroll_final_hist WHERE ym=? AND code=?", (ym_, c_), fetch=False)
-                            _act("Payroll frozen figures deleted", f"{ym_} | {f_co} / {f_se} | {len(sel_)} workers", "payroll")
-                            st.session_state["fz_flash"] = f"Deleted the frozen figures of {len(sel_)} worker(s) permanently."
-                            st.rerun()
-                    hh_ = q("""SELECT ym AS Month, code AS Code, by_user AS "Frozen by", at_time AS "Frozen at", replaced_by AS "Replaced by", replaced_at AS "Replaced at"
-                               FROM payroll_final_hist WHERE ym=? ORDER BY replaced_at DESC""", (ym_,))
-                    if len(hh_):
-                        with st.expander(f"📜 Payroll history - {len(hh_)} replaced figure(s) kept"):
-                            tbl(hh_, False)
+                        st.markdown("**🔄 Update frozen figures from the current data**")
+                        st.caption("Nothing is deleted and nothing changes by itself. Press 'Show differences' to see which frozen workers would change, tick the ones you really want to update "
+                                   "and apply. The old figures of an updated worker are kept (Payroll history below).")
+                        if st.button("🔍 Show differences", key="fz_diff"):
+                            st.session_state["fz_diff_on"] = (ym_, f_co, f_se)
+                        if st.session_state.get("fz_diff_on") == (ym_, f_co, f_se):
+                            win_ = st.session_state.get("_win_pay") or []
+                            liv_ = calc_multi("pay", min(w[0] for w in win_), max(w[1] for w in win_), [] if f_se == "All sections" else [f_se], (), (), (), [f_co], "", True, live=True)
+                            fr_ = q("SELECT code, data FROM payroll_final2 WHERE ym=? AND company=?" + ("" if f_se == "All sections" else " AND section=?"),
+                                    (ym_, f_co) if f_se == "All sections" else (ym_, f_co, f_se))
+                            liv_i = {str(r_["Code"]): r_ for r_ in liv_.astype(object).where(liv_.notna(), None).to_dict("records")}
+                            rows_ = []
+                            for c_, d_ in zip(fr_["code"], fr_["data"]):
+                                old_ = json.loads(d_)
+                                new_ = liv_i.get(str(c_))
+                                if new_ is None:
+                                    rows_.append({"Update": False, "Code": c_, "Name": old_.get("Name"), "Changed": "(not in the current sheet)", "Net frozen": old_.get("Net"), "Net now": None, "Difference": None})
+                                    continue
+                                ch_ = [k for k, v in old_.items() if isinstance(v, (int, float)) and isinstance(new_.get(k), (int, float)) and abs(v - new_[k]) > 0.004]
+                                if ch_:
+                                    rows_.append({"Update": True, "Code": c_, "Name": old_.get("Name"), "Changed": ", ".join(ch_), "Net frozen": old_.get("Net"),
+                                                  "Net now": new_.get("Net"), "Difference": round((new_.get("Net") or 0) - (old_.get("Net") or 0), 2)})
+                            if not rows_:
+                                st.info(f"No difference: the {len(fr_)} frozen worker(s) of {f_co} / {f_se} have exactly the same figures as the current data, so there is nothing to update."
+                                        if len(fr_) else f"Nothing is frozen for {f_co} / {f_se}. Choose the company and section that appear in the 'FINALIZED' list above.")
+                            else:
+                                ed_f = st.data_editor(pd.DataFrame(rows_), hide_index=True, use_container_width=True, disabled=["Code", "Name", "Changed", "Net frozen", "Net now", "Difference"], key="fz_ed")
+                                pick_ = [str(c_) for c_, u_ in zip(ed_f.Code, ed_f.Update) if u_ and str(c_) in liv_i]
+                                ap_ck = st.checkbox(f"Yes, update {len(pick_)} worker(s) with the current figures", key="fz_ap_ck")
+                                if st.button("✅ Apply update", key="fz_ap", disabled=not ap_ck) and ap_ck:
+                                    stamp_ = str(datetime.now())[:16]
+                                    for c_ in pick_:
+                                        o_ = q("SELECT data, by_user, at_time FROM payroll_final2 WHERE ym=? AND code=?", (ym_, c_))
+                                        q("INSERT INTO payroll_final_hist(ym,code,data,by_user,at_time,replaced_by,replaced_at) VALUES(?,?,?,?,?,?,?)",
+                                          (ym_, c_, o_["data"][0], o_["by_user"][0], o_["at_time"][0], st.session_state.user, stamp_), fetch=False)
+                                        q("UPDATE payroll_final2 SET data=?, by_user=?, at_time=? WHERE ym=? AND code=?",
+                                          (json.dumps(liv_i[c_], default=str), st.session_state.user, stamp_, ym_, c_), fetch=False)
+                                    _act("Payroll updated", f"{ym_} | {f_co} / {f_se} | {len(pick_)} workers", "payroll")
+                                    st.session_state.pop("fz_diff_on", None)
+                                    st.session_state["fz_flash"] = f"Updated {len(pick_)} worker(s). Old figures are kept in the history."
+                                    st.rerun()
+                        if role == "Admin":
+                            st.markdown("---")
+                            st.markdown("**🗑 Permanently delete frozen figures (Admin only)**")
+                            st.caption("For test data or a real mistake: removes the frozen figures of the chosen Company / Section for this month AND their history, for good. "
+                                       "The workers' attendance etc. are not touched - their sheet is calculated live again. This cannot be undone.")
+                            sel_ = q("SELECT code FROM payroll_final2 WHERE ym=? AND company=?" + ("" if f_se == "All sections" else " AND section=?"),
+                                     (ym_, f_co) if f_se == "All sections" else (ym_, f_co, f_se))["code"].tolist()
+                            st.write(f"{len(sel_)} frozen worker(s) in {f_co} / {f_se} for {ym_}.")
+                            del_ck = st.checkbox(f"Yes, delete the frozen figures of {len(sel_)} worker(s) permanently", key="fz_del_ck") if sel_ else False
+                            if sel_ and st.button("🗑 Delete permanently", key="fz_del", disabled=not del_ck) and del_ck:
+                                for c_ in sel_:
+                                    q("DELETE FROM payroll_final2 WHERE ym=? AND code=?", (ym_, c_), fetch=False)
+                                    q("DELETE FROM payroll_final_hist WHERE ym=? AND code=?", (ym_, c_), fetch=False)
+                                _act("Payroll frozen figures deleted", f"{ym_} | {f_co} / {f_se} | {len(sel_)} workers", "payroll")
+                                st.session_state["fz_flash"] = f"Deleted the frozen figures of {len(sel_)} worker(s) permanently."
+                                st.rerun()
+                        hh_ = q("""SELECT ym AS Month, code AS Code, by_user AS "Frozen by", at_time AS "Frozen at", replaced_by AS "Replaced by", replaced_at AS "Replaced at"
+                                   FROM payroll_final_hist WHERE ym=? ORDER BY replaced_at DESC""", (ym_,))
+                        if len(hh_):
+                            with st.expander(f"📜 Payroll history - {len(hh_)} replaced figure(s) kept"):
+                                tbl(hh_, False)
         elif not len(un_):
             st.info("🔓 This month is not finalized yet. Only the Admin or a user with the 'finalize' permission can freeze it.")
         if st.session_state.get("fz_flash"):
@@ -4448,12 +4454,12 @@ elif page == "Costs":
         x = c[0].selectbox("Employee (optional)", ["-"] + (e.code + " - " + e["name"]).tolist())
         cat = c[1].selectbox("Category", ["ID / Iqama (Juazat)", "Work permit", "Insurance", "Transfer", "Muqeem / Monduf fee",
                                           "Exit re-entry", "Passport", "Medical", "Vacation ticket", "GOSI", "Other"])
-        co_ = c[2].selectbox("Client company", ["-"] + cm.name.tolist())
+        co_ = c[2].selectbox("Client company", ["Select"] + cm.name.tolist())
         am, dy = c[3].number_input("Amount", 0.0), c[4].date_input("Date", today())
         nt = st.text_input("Note")
         if st.form_submit_button("Add"):
             eid = None if x == "-" else int(e[e.code == x.split(" - ")[0]].id.iloc[0])
-            cid = None if co_ == "-" else int(cm[cm.name == co_].id.iloc[0])
+            cid = None if co_ in ("-", "Select") else int(cm[cm.name == co_].id.iloc[0])
             q("INSERT INTO costs(day,category,emp_id,company_id,amount,note) VALUES(?,?,?,?,?,?)",
               (str(dy), cat, eid, cid, am, nt), fetch=False); st.rerun()
     f = filters("cost")
