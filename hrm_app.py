@@ -3411,8 +3411,7 @@ def _backup_ui():
         st.warning("⚠ Restore REPLACES all data that is in the software now with the backup. Anything entered after the backup day is lost. "
                    "A copy of the current data is prepared for you first so you can go back.")
         ok = st.checkbox("I understand - replace everything with this backup", key=f"bk_ok{bv}")
-        word = st.text_input("Type RESTORE to confirm", key=f"bk_word{bv}")
-        if st.button("♻ Restore now", key=f"bk_go{bv}", disabled=not (ok and word.strip().upper() == "RESTORE")):
+        if st.button("♻ Restore now", key=f"bk_go{bv}", disabled=not ok):
             with st.spinner("Restoring..."):
                 st.session_state["bk_before"] = make_backup()
                 st.session_state["bk_before_name"] = "hrm_before_restore_" + datetime.now().strftime("%Y-%m-%d_%H%M") + ".zip"
