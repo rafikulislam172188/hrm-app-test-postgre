@@ -1256,6 +1256,7 @@ def _pay_html(d):
         tds = "".join(cell(v, i, ri_ in red) for i, v in enumerate(vals))
         rows.append(f'<tr class="t">{tds}</tr>' if tot else f"<tr>{tds}</tr>")
     css = (f'<style>.pt td{{border:1px solid #d0d7d3;padding:2px 6px;white-space:nowrap}}.pt td.r{{text-align:right}}.pt th{{font-weight:800!important}}'
+           f'.pt td{{font-size:12.5px}}'
            f'.pt tr.t td{{background:{tb};color:{tf};font-weight:800;border-top:1px solid {hf};border-bottom:1px solid {hf}}}</style>')
     page = (css + f'<div style="overflow:auto;max-height:620px;background:#fff;border-radius:8px"><table class="pt" style="border-collapse:collapse;'
             f'font-size:12px;width:100%"><thead><tr>{top1}</tr><tr>{top2}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
@@ -1269,7 +1270,13 @@ def _plain_html(d):
     """Any other table as the same kind of HTML table as the salary sheet: header colours, TOTAL row, pink row highlight under the mouse."""
     hb, hf, tb, tf = S("pdf_head_bg"), S("pdf_head_fg"), S("pdf_tot_bg"), S("pdf_tot_fg")
     th = f"background:{hb};color:{hf};border:1px solid {hf};padding:3px 6px;text-align:center;font-weight:800;position:sticky;top:0;white-space:nowrap"
-    head = "".join(f'<th style="{th}">{html.escape(str(c))}</th>' for c in d.columns)
+    def _h(c):
+        c = str(c)
+        if "\n" in c:        # day column: date on the first line, small weekday below
+            a_, b_ = c.split("\n", 1)
+            return f'<th style="{th};padding:2px 3px;line-height:1.05">{html.escape(a_)}<br><span style="font-size:9px;font-weight:600">{html.escape(b_)}</span></th>'
+        return f'<th style="{th}">{html.escape(c)}</th>'
+    head = "".join(_h(c) for c in d.columns)
     rows = []
     for r in d.itertuples(index=False):
         vals = list(r)
@@ -1302,7 +1309,7 @@ def tbl(df, total=True):
     if _is_pay(d.columns) and len(d) <= 1500:
         _pay_html(d)
         return
-    if len(d) <= 800 and len(d.columns) <= 40:
+    if len(d) <= 800 and (len(d.columns) <= 40 or any("\n" in str(c) for c in d.columns) and len(d.columns) <= 90):
         try:
             _plain_html(d)
             return
@@ -2197,7 +2204,7 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
 def _csv_bytes(df):
     """CSV; a payroll sheet gets the same two heading lines as print / Excel (group band, then the column names)."""
     if not _is_pay(df.columns):
-        return df.to_csv(index=False).encode("utf-8-sig")
+        return df.rename(columns=lambda c_: str(c_).replace("\n", " ")).to_csv(index=False).encode("utf-8-sig")      # day header: '11-21 Sat' on ONE line in CSV
     import csv
     cols = list(df.columns)
     band, prev = [], None
@@ -4542,10 +4549,11 @@ elif page == "Reports":
                 pre, hh = df.status == "Present", df.hours.fillna(0)
                 df["nh"] = hh.where(pre & ~wk, 0)
                 df["oh"] = df.ot.where(pre & ~wk, 0) + (hh + df.ot).where(pre & wk, 0)
-                df["c"], df["d"] = df.status.map(CODE).fillna("?"), df.day.str[5:]
+                df["c"], df["d"] = df.status.map(CODE).fillna("?"), df.day
                 rt = {x.code: ot_rate_of(x.rate, x.pay_type, x.ot_rate, d2, x.join_date) for x in df.drop_duplicates("code").itertuples()}
                 ix = ["code", "name", "iqama_id", "passport_no", "pay_type", "company", "section"]
                 grid = df.pivot_table(index=ix, columns="d", values="c", aggfunc="first").fillna("")
+                grid.columns = [f"{c_[5:]}\n{date.fromisoformat(c_).strftime('%a')}" for c_ in grid.columns]      # 11-21 + (new line) Sat
                 tot = df.groupby(ix).agg(P=("c", lambda x: (x == "P").sum()), A=("c", lambda x: (x == "A").sum()),
                                          L=("c", lambda x: (x == "L").sum()), R=("c", lambda x: (x == "R").sum()), No_Work=("c", lambda x: (x == "O").sum()), Normal_Hrs=("nh", "sum"), OT_Hrs=("oh", "sum"))
                 tot["Total_Hrs"] = tot.Normal_Hrs + tot.OT_Hrs
