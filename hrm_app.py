@@ -1237,6 +1237,10 @@ def _pay_html(d):
         elif isinstance(v, (int,)) and not isinstance(v, bool) or hasattr(v, "item") and not isinstance(v, str):
             vv = v.item() if hasattr(v, "item") else v
             c = f'<td class="r" style="{sd}">' + (f"{vv:,.2f}" if isinstance(vv, float) and vv == vv else "" if isinstance(vv, float) else str(vv)) + "</td>"
+        elif cols[i] == "Sponsor" and _AR_RE.search(str(v)):        # English on top, Arabic below (the width follows the longer line)
+            en_, ar_ = _sp_split(v)
+            c = (f'<td style="{sd}line-height:1.25">{html.escape(en_)}<br>'
+                 f'<span dir="rtl" style="display:block;text-align:left;font-size:13px">{html.escape(ar_)}</span></td>')
         else:
             c = f'<td style="{sd}">{html.escape(str(v))}</td>'
         return c
