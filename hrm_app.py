@@ -48,7 +48,12 @@ try:
     st.date_input = _dmy(_unwrap(st.date_input))
 except Exception:
     pass
-st.set_page_config(page_title="HRM", layout="wide")
+try:                                                   # browser-tab / window icon: favicon.png next to this file (else a building emoji)
+    from PIL import Image as _PI
+    _ic = _PI.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "favicon.png"))
+except Exception:
+    _ic = "🏢"
+st.set_page_config(page_title="HRM", page_icon=_ic, layout="wide")
 st.markdown("""<style>
 .stApp{background:#eef5ef;color:#1b2b22}
 .stApp h1,.stApp h2,.stApp h3{color:#1b2b22}
