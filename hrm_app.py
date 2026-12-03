@@ -3952,17 +3952,19 @@ elif page == "Setup":
                "the Absent Ded penalty is charged as before (Basic / days of the month x absent days).")
     hc_, hs_ = q("SELECT id, name FROM companies ORDER BY name"), q("SELECT id, name FROM departments ORDER BY name")
     st.caption("Mode 'No bonus' = this section gets NO bonus at all (a worker's own rate-card Yes still pays the usual bonus). "
-               "Bonus order: worker's rate card (Yes / No) > this section rule > company 'Bonus paid here?'.")
+               "Bonus order: worker's rate card (Yes / No) > this section rule > company 'Bonus paid here?'. "
+               "Choose 'All sections' to save the same rule for every section of that company at once (a section you add later needs its own rule).")
     x1, x2, x3, x3b, x4 = st.columns([2, 2, 1.5, 1.6, 1])
     hco = x1.selectbox("Company", hc_.name.tolist(), key="hv_co") if len(hc_) else None
-    hse = x2.selectbox("Section", hs_.name.tolist(), key="hv_se") if len(hs_) else None
+    hse = x2.selectbox("Section", ["All sections"] + hs_.name.tolist(), key="hv_se") if len(hs_) else None
     hmo = x3b.selectbox("Mode", ["Fixed amount", "No bonus"], key="hv_mo")
     ham = x3.number_input("Bonus per month", 0.0, step=10.0, key="hv_am", disabled=hmo == "No bonus")
     x4.write("")
     if x4.button("Save bonus", key="hv_go") and hco and hse:
-        q("INSERT INTO heavy_allow(company_id, dept_id, amount, mode) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET amount=excluded.amount, mode=excluded.mode",
-          (int(hc_[hc_.name == hco].id.iloc[0]), int(hs_[hs_.name == hse].id.iloc[0]), 0.0 if hmo == "No bonus" else float(ham),
-           "No bonus" if hmo == "No bonus" else "Amount"), fetch=False)
+        for sid_ in (hs_.id.tolist() if hse == "All sections" else [hs_[hs_.name == hse].id.iloc[0]]):      # 'All sections' = one rule for every section of the company
+            q("INSERT INTO heavy_allow(company_id, dept_id, amount, mode) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET amount=excluded.amount, mode=excluded.mode",
+              (int(hc_[hc_.name == hco].id.iloc[0]), int(sid_), 0.0 if hmo == "No bonus" else float(ham),
+               "No bonus" if hmo == "No bonus" else "Amount"), fetch=False)
         st.rerun()
     tbl(q("""SELECT c.name AS company, d.name AS section, COALESCE(h.mode,'Amount') AS mode, h.amount AS bonus_per_month FROM heavy_allow h
              LEFT JOIN companies c ON c.id=h.company_id LEFT JOIN departments d ON d.id=h.dept_id ORDER BY c.name, d.name"""), False)
@@ -3972,16 +3974,18 @@ elif page == "Setup":
     st.caption("To CHANGE a rule: pick the same Company + Section here and press Save rule (it updates), or edit / delete it in the Edit / Delete part at the bottom of this page. "
                "For a Company + Section: a day over N hours pays 1 hour of Basic (Basic / (N x days of the month)) in 'Ex Days' / 'Ex.hrs Pay'. "
                "This rule REPLACES the company's Extra-hour setting (Client companies above) for COMPANY labour of that section only. "
-               "Sections without a rule here keep the company setting.")
+               "Sections without a rule here keep the company setting. "
+               "Choose 'All sections' to save the same rule for every section of that company at once (a section you add later needs its own rule).")
     e1, e2, e3, e4, e5 = st.columns([2, 2, 2, 1.2, 1])
     eco = e1.selectbox("Company", hc_.name.tolist(), key="ex_co") if len(hc_) else None
-    ese = e2.selectbox("Section", hs_.name.tolist(), key="ex_se") if len(hs_) else None
+    ese = e2.selectbox("Section", ["All sections"] + hs_.name.tolist(), key="ex_se") if len(hs_) else None
     emo = e3.selectbox("Mode", ["Off", "Instead of OT", "Plus OT"], key="ex_mo")
     ehr = e4.number_input("N hours", 1.0, 24.0, 10.0, key="ex_hr")
     e5.write("")
     if e5.button("Save rule", key="ex_go") and eco and ese:
-        q("INSERT INTO exh_rules(company_id, dept_id, mode, hours) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET mode=excluded.mode, hours=excluded.hours",
-          (int(hc_[hc_.name == eco].id.iloc[0]), int(hs_[hs_.name == ese].id.iloc[0]), emo, float(ehr)), fetch=False)
+        for sid_ in (hs_.id.tolist() if ese == "All sections" else [hs_[hs_.name == ese].id.iloc[0]]):      # 'All sections' = one rule for every section of the company
+            q("INSERT INTO exh_rules(company_id, dept_id, mode, hours) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET mode=excluded.mode, hours=excluded.hours",
+              (int(hc_[hc_.name == eco].id.iloc[0]), int(sid_), emo, float(ehr)), fetch=False)
         st.rerun()
     tbl(q("""SELECT c.name AS company, d.name AS section, x.mode, x.hours FROM exh_rules x
              LEFT JOIN companies c ON c.id=x.company_id LEFT JOIN departments d ON d.id=x.dept_id ORDER BY c.name, d.name"""), False)
