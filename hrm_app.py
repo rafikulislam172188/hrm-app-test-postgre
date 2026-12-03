@@ -3793,8 +3793,19 @@ elif page == "Transfer":
                 for c_ in ("Basic", "Food", "OT Rate", "Special Allow"):
                     cur[c_] = pd.to_numeric(cur[c_], errors="coerce")
                 st.markdown(f"**Cards at {rco}: {len(cur)}**  (add a row at the bottom: type the worker's Code)")
-                ed = st.data_editor(cur, num_rows="dynamic", hide_index=True, disabled=["Name"], column_config=_CARD_CFG, use_container_width=True,
-                                    key=f"rc_ed{cid_}_{rv}")
+                sk_, ek_ = f"rc_df{cid_}_{rv}", f"rc_ek{cid_}_{rv}"
+                if sk_ not in st.session_state:
+                    st.session_state[sk_] = cur
+                ed = st.data_editor(st.session_state[sk_], num_rows="dynamic", hide_index=True, disabled=["Name"], column_config=_CARD_CFG,
+                                    use_container_width=True, key=f"rc_ed{cid_}_{rv}_{st.session_state.get(ek_, 0)}")
+                _nmap = {str(c_): (n_ or "") for c_, n_ in zip(emp_df().code, emp_df()["name"])}
+                _newn = ed["Code"].map(lambda c_: "" if pd.isna(c_) else _nmap.get(str(c_).strip(), ""))
+                if not (ed["Name"].fillna("") == _newn).all():      # a Code was typed: show his Name at once
+                    ed = ed.copy()
+                    ed["Name"] = _newn
+                    st.session_state[sk_] = ed.reset_index(drop=True)
+                    st.session_state[ek_] = st.session_state.get(ek_, 0) + 1
+                    st.rerun()
                 if st.button("💾 Save rate cards", key=f"rc_sv{rv}"):
                     allr, done, bad, keep = emp_df(), 0, [], set()
                     for _, rw in ed.iterrows():
