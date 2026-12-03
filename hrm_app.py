@@ -3955,12 +3955,14 @@ elif page == "Setup":
                "Bonus order: worker's rate card (Yes / No) > this section rule > company 'Bonus paid here?'. "
                "Choose 'All sections' to save the same rule for every section of that company at once (a section you add later needs its own rule).")
     x1, x2, x3, x3b, x4 = st.columns([2, 2, 1.5, 1.6, 1])
-    hco = x1.selectbox("Company", hc_.name.tolist(), key="hv_co") if len(hc_) else None
-    hse = x2.selectbox("Section", ["All sections"] + hs_.name.tolist(), key="hv_se") if len(hs_) else None
+    hco = x1.selectbox("Company", ["Select"] + hc_.name.tolist(), key="hv_co") if len(hc_) else None
+    hse = x2.selectbox("Section", ["Select", "All sections"] + hs_.name.tolist(), key="hv_se") if len(hs_) else None
     hmo = x3b.selectbox("Mode", ["Fixed amount", "No bonus"], key="hv_mo")
     ham = x3.number_input("Bonus per month", 0.0, step=10.0, key="hv_am", disabled=hmo == "No bonus")
     x4.write("")
-    if x4.button("Save bonus", key="hv_go") and hco and hse:
+    if x4.button("Save bonus", key="hv_go") and (hco in (None, "Select") or hse in (None, "Select")):
+        st.warning("Choose the Company and the Section (or All sections) first.")
+    elif st.session_state.get("hv_go"):
         for sid_ in (hs_.id.tolist() if hse == "All sections" else [hs_[hs_.name == hse].id.iloc[0]]):      # 'All sections' = one rule for every section of the company
             q("INSERT INTO heavy_allow(company_id, dept_id, amount, mode) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET amount=excluded.amount, mode=excluded.mode",
               (int(hc_[hc_.name == hco].id.iloc[0]), int(sid_), 0.0 if hmo == "No bonus" else float(ham),
@@ -3977,12 +3979,14 @@ elif page == "Setup":
                "Sections without a rule here keep the company setting. "
                "Choose 'All sections' to save the same rule for every section of that company at once (a section you add later needs its own rule).")
     e1, e2, e3, e4, e5 = st.columns([2, 2, 2, 1.2, 1])
-    eco = e1.selectbox("Company", hc_.name.tolist(), key="ex_co") if len(hc_) else None
-    ese = e2.selectbox("Section", ["All sections"] + hs_.name.tolist(), key="ex_se") if len(hs_) else None
+    eco = e1.selectbox("Company", ["Select"] + hc_.name.tolist(), key="ex_co") if len(hc_) else None
+    ese = e2.selectbox("Section", ["Select", "All sections"] + hs_.name.tolist(), key="ex_se") if len(hs_) else None
     emo = e3.selectbox("Mode", ["Off", "Instead of OT", "Plus OT"], key="ex_mo")
     ehr = e4.number_input("N hours", 1.0, 24.0, 10.0, key="ex_hr")
     e5.write("")
-    if e5.button("Save rule", key="ex_go") and eco and ese:
+    if e5.button("Save rule", key="ex_go") and (eco in (None, "Select") or ese in (None, "Select")):
+        st.warning("Choose the Company and the Section (or All sections) first.")
+    elif st.session_state.get("ex_go"):
         for sid_ in (hs_.id.tolist() if ese == "All sections" else [hs_[hs_.name == ese].id.iloc[0]]):      # 'All sections' = one rule for every section of the company
             q("INSERT INTO exh_rules(company_id, dept_id, mode, hours) VALUES(?,?,?,?) ON CONFLICT(company_id, dept_id) DO UPDATE SET mode=excluded.mode, hours=excluded.hours",
               (int(hc_[hc_.name == eco].id.iloc[0]), int(sid_), emo, float(ehr)), fetch=False)
