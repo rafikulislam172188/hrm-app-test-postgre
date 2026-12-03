@@ -161,6 +161,8 @@ def _pg_sql(sql):
     if sql.lstrip().upper().startswith(("CREATE", "ALTER")):
         sql = sql.replace("INTEGER PRIMARY KEY", "SERIAL PRIMARY KEY").replace(" REAL", " DOUBLE PRECISION")
         sql = sql.replace("ADD COLUMN ", "ADD COLUMN IF NOT EXISTS ")
+    if sql.lstrip().upper().startswith(("SELECT", "WITH")):          # PostgreSQL lower-cases unquoted aliases: keep "AS Company" etc. as written
+        sql = re.sub(r'(?i:\bAS)\s+([A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*)\b(?!")', lambda m_: 'AS "%s"' % m_.group(1), sql)
     return sql.replace("%", "%%").replace("?", "%s")
 
 
