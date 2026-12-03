@@ -3221,6 +3221,204 @@ def _import_employees():
                 tbl(pd.DataFrame(rej), False)
 
 
+# ---------------- Backup & Restore (whole database -> one .zip; works for SQLite and PostgreSQL)
+_BK_APP = "hrm-backup-v1"
+
+
+def _bk_tables():
+    if PG:
+        d = _run("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1", (), True)
+    else:
+        d = _run("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY 1", (), True)
+    return [str(x) for x in d.iloc[:, 0]]
+
+
+def _bk_json(v):
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        import base64
+        return {"__b64__": base64.b64encode(bytes(v)).decode()}
+    if hasattr(v, "isoformat"):
+        return v.isoformat()
+    try:
+        from decimal import Decimal
+        if isinstance(v, Decimal):
+            return float(v)
+    except Exception:
+        pass
+    return str(v)
+
+
+def _bk_read(table):
+    """(columns, rows) of one table, straight from the database (no filters, no permission checks)."""
+    sql = f'SELECT * FROM "{table}"'
+    if PG:
+        pool = _pool(DBURL)
+        conn = pool.getconn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql)
+                cols, rows = [d[0] for d in cur.description], cur.fetchall()
+            conn.commit()
+        finally:
+            pool.putconn(conn)
+    else:
+        with sqlite3.connect(DB, timeout=30) as c:
+            cur = c.execute(sql)
+            cols, rows = [d[0] for d in cur.description], cur.fetchall()
+    return cols, [list(r) for r in rows]
+
+
+def make_backup():
+    """Bytes of a .zip: manifest.json + one json file per table."""
+    import zipfile
+    buf, info = io.BytesIO(), {}
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for t in _bk_tables():
+            cols, rows = _bk_read(t)
+            info[t] = len(rows)
+            z.writestr(f"data/{t}.json", json.dumps({"columns": cols, "rows": rows}, default=_bk_json, ensure_ascii=False, separators=(",", ":")))
+        z.writestr("manifest.json", json.dumps({"app": _BK_APP, "created": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                                "database": "postgresql" if PG else "sqlite", "tables": info}, indent=1))
+    return buf.getvalue()
+
+
+def read_backup(raw):
+    """Check an uploaded backup; returns (manifest, {table: (columns, rows)}) or raises ValueError."""
+    import zipfile
+    try:
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        man = json.loads(z.read("manifest.json"))
+    except Exception:
+        raise ValueError("This is not a backup file made by this software (manifest.json is missing).")
+    if man.get("app") != _BK_APP or not isinstance(man.get("tables"), dict):
+        raise ValueError("This is not a backup file made by this software.")
+    data = {}
+    for t, n in man["tables"].items():
+        try:
+            d = json.loads(z.read(f"data/{t}.json"))
+        except Exception:
+            raise ValueError(f"The backup is damaged: table '{t}' is missing.")
+        if len(d["rows"]) != n:
+            raise ValueError(f"The backup is damaged: table '{t}' has {len(d['rows'])} rows, expected {n}.")
+        for r in d["rows"]:
+            for i, v in enumerate(r):
+                if isinstance(v, dict) and "__b64__" in v:
+                    import base64
+                    r[i] = base64.b64decode(v["__b64__"])
+        data[t] = (d["columns"], d["rows"])
+    return man, data
+
+
+def restore_backup(data):
+    """Put every table back exactly as in the backup (all current data is replaced), in ONE transaction: all or nothing."""
+    cur_t = _bk_tables()
+    now = {}
+    for t in cur_t:   # columns that exist now
+        if PG:
+            c_ = _run("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=?", (t,), True)
+        else:
+            c_ = _run(f"SELECT name FROM pragma_table_info('{t}')", (), True)
+        now[t] = [str(x) for x in c_.iloc[:, 0]]
+    todo = {t: v for t, v in data.items() if t in now}
+    skipped = [t for t in data if t not in now]
+    if PG:
+        from psycopg2.extras import execute_batch
+        pool = _pool(DBURL)
+        conn = pool.getconn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("TRUNCATE " + ",".join(f'"{t}"' for t in cur_t) + " RESTART IDENTITY CASCADE")
+                for t, (cols, rows) in todo.items():
+                    use = [i for i, c in enumerate(cols) if c in now[t]]
+                    if not use or not rows:
+                        continue
+                    sql = f'INSERT INTO "{t}"(' + ",".join(f'"{cols[i]}"' for i in use) + ") VALUES(" + ",".join(["%s"] * len(use)) + ")"
+                    execute_batch(cur, sql, [tuple(r[i] for i in use) for r in rows], page_size=500)
+                for t in todo:
+                    if "id" in now.get(t, []):
+                        cur.execute("SELECT setval(pg_get_serial_sequence(%s,'id'), COALESCE((SELECT MAX(id) FROM \"" + t + "\"),1), (SELECT MAX(id) IS NOT NULL FROM \"" + t + "\"))", (t,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            pool.putconn(conn)
+    else:
+        c = sqlite3.connect(DB, timeout=30)
+        try:
+            c.execute("PRAGMA foreign_keys=OFF")
+            c.execute("BEGIN")
+            for t in cur_t:
+                c.execute(f'DELETE FROM "{t}"')
+            for t, (cols, rows) in todo.items():
+                use = [i for i, cn in enumerate(cols) if cn in now[t]]
+                if not use or not rows:
+                    continue
+                c.executemany(f'INSERT INTO "{t}"(' + ",".join(f'"{cols[i]}"' for i in use) + ") VALUES(" + ",".join("?" * len(use)) + ")",
+                              [tuple(r[i] for i in use) for r in rows])
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+        finally:
+            c.close()
+    _QC.clear()
+    try:
+        st.cache_data.clear()
+    except Exception:
+        pass
+    return skipped
+
+
+def _backup_ui():
+    st.caption("A backup is ONE .zip file with ALL data (employees, attendance, rates, payroll, settings, users...). Keep it in a safe place "
+               "(it also contains the users' password codes). Restore puts everything back exactly as it was on the backup day.")
+    last = S("last_backup")
+    st.markdown(f"**Last backup taken:** {last or 'never'}")
+    c = st.columns([1, 1, 3])
+    if c[0].button("💾 Create backup", key="bk_make"):
+        with st.spinner("Preparing the backup..."):
+            st.session_state["bk_zip"] = make_backup()
+            st.session_state["bk_name"] = "hrm_backup_" + datetime.now().strftime("%Y-%m-%d_%H%M") + ".zip"
+        q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", ("last_backup", datetime.now().strftime("%Y-%m-%d %H:%M")), fetch=False)
+        _audit_raw(_who(), "Backup", "all", "Backup created: " + st.session_state["bk_name"])
+    if st.session_state.get("bk_zip"):
+        c[1].download_button("⬇ Download backup", st.session_state["bk_zip"], file_name=st.session_state["bk_name"], mime="application/zip", key="bk_dl")
+        st.success(f"Backup ready: {st.session_state['bk_name']} ({len(st.session_state['bk_zip']) / 1024:,.0f} KB). Click Download and keep the file safe.")
+    st.markdown("##### ♻ Restore (re-install) a backup")
+    up = st.file_uploader("Choose a backup .zip file", type=["zip"], key="bk_up")
+    if up is not None:
+        try:
+            man, data = read_backup(up.getvalue())
+        except ValueError as ex:
+            st.error(str(ex))
+            return
+        st.info(f"Backup made on **{man.get('created', '?')}** ({man.get('database', '?')}): " +
+                ", ".join(f"{t} {n:,}" for t, n in man["tables"].items() if n))
+        st.warning("⚠ Restore REPLACES all data that is in the software now with the backup. Anything entered after the backup day is lost. "
+                   "A copy of the current data is prepared for you first so you can go back.")
+        ok = st.checkbox("I understand - replace everything with this backup", key="bk_ok")
+        word = st.text_input("Type RESTORE to confirm", key="bk_word")
+        if st.button("♻ Restore now", key="bk_go", disabled=not (ok and word.strip().upper() == "RESTORE")):
+            with st.spinner("Restoring..."):
+                st.session_state["bk_before"] = make_backup()
+                st.session_state["bk_before_name"] = "hrm_before_restore_" + datetime.now().strftime("%Y-%m-%d_%H%M") + ".zip"
+                try:
+                    skipped = restore_backup(data)
+                except Exception as ex:
+                    st.error(f"Restore failed - nothing was changed. ({ex})")
+                    return
+            _audit_raw(_who(), "Backup", "all", f"Restored from backup made on {man.get('created', '?')}")
+            st.session_state["bk_done"] = f"Restored the backup of {man.get('created', '?')}." + (f" Tables not known to this version were skipped: {', '.join(skipped)}." if skipped else "")
+            st.rerun()
+    if st.session_state.get("bk_done"):
+        st.success(st.session_state["bk_done"] + " Reload the page (Ctrl+F5) once.")
+    if st.session_state.get("bk_before"):
+        st.download_button("⬇ Download the data as it was BEFORE the restore (to go back)", st.session_state["bk_before"],
+                           file_name=st.session_state.get("bk_before_name", "before_restore.zip"), mime="application/zip", key="bk_dl2")
+
+
+
 @st.cache_data(ttl=600, show_spinner=False)
 def _pay_month_df(yy, mm):
     """The Payroll sheet (All companies) of one pay month: every company by its own pay cycle and month naming, finalized
@@ -4785,204 +4983,6 @@ def manage(table, sql, params=(), edit=(), fks=None, selects=None, hide=(), used
                         done(f"{n} row(s) deleted" + (" | skipped: " + " | ".join(errs) if errs else ""))
                     else:
                         st.error(" | ".join(errs))
-
-
-# ---------------- Backup & Restore (whole database -> one .zip; works for SQLite and PostgreSQL)
-_BK_APP = "hrm-backup-v1"
-
-
-def _bk_tables():
-    if PG:
-        d = _run("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1", (), True)
-    else:
-        d = _run("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY 1", (), True)
-    return [str(x) for x in d.iloc[:, 0]]
-
-
-def _bk_json(v):
-    if isinstance(v, (bytes, bytearray, memoryview)):
-        import base64
-        return {"__b64__": base64.b64encode(bytes(v)).decode()}
-    if hasattr(v, "isoformat"):
-        return v.isoformat()
-    try:
-        from decimal import Decimal
-        if isinstance(v, Decimal):
-            return float(v)
-    except Exception:
-        pass
-    return str(v)
-
-
-def _bk_read(table):
-    """(columns, rows) of one table, straight from the database (no filters, no permission checks)."""
-    sql = f'SELECT * FROM "{table}"'
-    if PG:
-        pool = _pool(DBURL)
-        conn = pool.getconn()
-        try:
-            with conn.cursor() as cur:
-                cur.execute(sql)
-                cols, rows = [d[0] for d in cur.description], cur.fetchall()
-            conn.commit()
-        finally:
-            pool.putconn(conn)
-    else:
-        with sqlite3.connect(DB, timeout=30) as c:
-            cur = c.execute(sql)
-            cols, rows = [d[0] for d in cur.description], cur.fetchall()
-    return cols, [list(r) for r in rows]
-
-
-def make_backup():
-    """Bytes of a .zip: manifest.json + one json file per table."""
-    import zipfile
-    buf, info = io.BytesIO(), {}
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-        for t in _bk_tables():
-            cols, rows = _bk_read(t)
-            info[t] = len(rows)
-            z.writestr(f"data/{t}.json", json.dumps({"columns": cols, "rows": rows}, default=_bk_json, ensure_ascii=False, separators=(",", ":")))
-        z.writestr("manifest.json", json.dumps({"app": _BK_APP, "created": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                                                "database": "postgresql" if PG else "sqlite", "tables": info}, indent=1))
-    return buf.getvalue()
-
-
-def read_backup(raw):
-    """Check an uploaded backup; returns (manifest, {table: (columns, rows)}) or raises ValueError."""
-    import zipfile
-    try:
-        z = zipfile.ZipFile(io.BytesIO(raw))
-        man = json.loads(z.read("manifest.json"))
-    except Exception:
-        raise ValueError("This is not a backup file made by this software (manifest.json is missing).")
-    if man.get("app") != _BK_APP or not isinstance(man.get("tables"), dict):
-        raise ValueError("This is not a backup file made by this software.")
-    data = {}
-    for t, n in man["tables"].items():
-        try:
-            d = json.loads(z.read(f"data/{t}.json"))
-        except Exception:
-            raise ValueError(f"The backup is damaged: table '{t}' is missing.")
-        if len(d["rows"]) != n:
-            raise ValueError(f"The backup is damaged: table '{t}' has {len(d['rows'])} rows, expected {n}.")
-        for r in d["rows"]:
-            for i, v in enumerate(r):
-                if isinstance(v, dict) and "__b64__" in v:
-                    import base64
-                    r[i] = base64.b64decode(v["__b64__"])
-        data[t] = (d["columns"], d["rows"])
-    return man, data
-
-
-def restore_backup(data):
-    """Put every table back exactly as in the backup (all current data is replaced), in ONE transaction: all or nothing."""
-    cur_t = _bk_tables()
-    now = {}
-    for t in cur_t:   # columns that exist now
-        if PG:
-            c_ = _run("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=?", (t,), True)
-        else:
-            c_ = _run(f"SELECT name FROM pragma_table_info('{t}')", (), True)
-        now[t] = [str(x) for x in c_.iloc[:, 0]]
-    todo = {t: v for t, v in data.items() if t in now}
-    skipped = [t for t in data if t not in now]
-    if PG:
-        from psycopg2.extras import execute_batch
-        pool = _pool(DBURL)
-        conn = pool.getconn()
-        try:
-            with conn.cursor() as cur:
-                cur.execute("TRUNCATE " + ",".join(f'"{t}"' for t in cur_t) + " RESTART IDENTITY CASCADE")
-                for t, (cols, rows) in todo.items():
-                    use = [i for i, c in enumerate(cols) if c in now[t]]
-                    if not use or not rows:
-                        continue
-                    sql = f'INSERT INTO "{t}"(' + ",".join(f'"{cols[i]}"' for i in use) + ") VALUES(" + ",".join(["%s"] * len(use)) + ")"
-                    execute_batch(cur, sql, [tuple(r[i] for i in use) for r in rows], page_size=500)
-                for t in todo:
-                    if "id" in now.get(t, []):
-                        cur.execute("SELECT setval(pg_get_serial_sequence(%s,'id'), COALESCE((SELECT MAX(id) FROM \"" + t + "\"),1), (SELECT MAX(id) IS NOT NULL FROM \"" + t + "\"))", (t,))
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            pool.putconn(conn)
-    else:
-        c = sqlite3.connect(DB, timeout=30)
-        try:
-            c.execute("PRAGMA foreign_keys=OFF")
-            c.execute("BEGIN")
-            for t in cur_t:
-                c.execute(f'DELETE FROM "{t}"')
-            for t, (cols, rows) in todo.items():
-                use = [i for i, cn in enumerate(cols) if cn in now[t]]
-                if not use or not rows:
-                    continue
-                c.executemany(f'INSERT INTO "{t}"(' + ",".join(f'"{cols[i]}"' for i in use) + ") VALUES(" + ",".join("?" * len(use)) + ")",
-                              [tuple(r[i] for i in use) for r in rows])
-            c.commit()
-        except Exception:
-            c.rollback()
-            raise
-        finally:
-            c.close()
-    _QC.clear()
-    try:
-        st.cache_data.clear()
-    except Exception:
-        pass
-    return skipped
-
-
-def _backup_ui():
-    st.caption("A backup is ONE .zip file with ALL data (employees, attendance, rates, payroll, settings, users...). Keep it in a safe place "
-               "(it also contains the users' password codes). Restore puts everything back exactly as it was on the backup day.")
-    last = S("last_backup")
-    st.markdown(f"**Last backup taken:** {last or 'never'}")
-    c = st.columns([1, 1, 3])
-    if c[0].button("💾 Create backup", key="bk_make"):
-        with st.spinner("Preparing the backup..."):
-            st.session_state["bk_zip"] = make_backup()
-            st.session_state["bk_name"] = "hrm_backup_" + datetime.now().strftime("%Y-%m-%d_%H%M") + ".zip"
-        q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", ("last_backup", datetime.now().strftime("%Y-%m-%d %H:%M")), fetch=False)
-        _audit_raw(_who(), "Backup", "all", "Backup created: " + st.session_state["bk_name"])
-    if st.session_state.get("bk_zip"):
-        c[1].download_button("⬇ Download backup", st.session_state["bk_zip"], file_name=st.session_state["bk_name"], mime="application/zip", key="bk_dl")
-        st.success(f"Backup ready: {st.session_state['bk_name']} ({len(st.session_state['bk_zip']) / 1024:,.0f} KB). Click Download and keep the file safe.")
-    st.markdown("##### ♻ Restore (re-install) a backup")
-    up = st.file_uploader("Choose a backup .zip file", type=["zip"], key="bk_up")
-    if up is not None:
-        try:
-            man, data = read_backup(up.getvalue())
-        except ValueError as ex:
-            st.error(str(ex))
-            return
-        st.info(f"Backup made on **{man.get('created', '?')}** ({man.get('database', '?')}): " +
-                ", ".join(f"{t} {n:,}" for t, n in man["tables"].items() if n))
-        st.warning("⚠ Restore REPLACES all data that is in the software now with the backup. Anything entered after the backup day is lost. "
-                   "A copy of the current data is prepared for you first so you can go back.")
-        ok = st.checkbox("I understand - replace everything with this backup", key="bk_ok")
-        word = st.text_input("Type RESTORE to confirm", key="bk_word")
-        if st.button("♻ Restore now", key="bk_go", disabled=not (ok and word.strip().upper() == "RESTORE")):
-            with st.spinner("Restoring..."):
-                st.session_state["bk_before"] = make_backup()
-                st.session_state["bk_before_name"] = "hrm_before_restore_" + datetime.now().strftime("%Y-%m-%d_%H%M") + ".zip"
-                try:
-                    skipped = restore_backup(data)
-                except Exception as ex:
-                    st.error(f"Restore failed - nothing was changed. ({ex})")
-                    return
-            _audit_raw(_who(), "Backup", "all", f"Restored from backup made on {man.get('created', '?')}")
-            st.session_state["bk_done"] = f"Restored the backup of {man.get('created', '?')}." + (f" Tables not known to this version were skipped: {', '.join(skipped)}." if skipped else "")
-            st.rerun()
-    if st.session_state.get("bk_done"):
-        st.success(st.session_state["bk_done"] + " Reload the page (Ctrl+F5) once.")
-    if st.session_state.get("bk_before"):
-        st.download_button("⬇ Download the data as it was BEFORE the restore (to go back)", st.session_state["bk_before"],
-                           file_name=st.session_state.get("bk_before_name", "before_restore.zip"), mime="application/zip", key="bk_dl2")
-
 
 
 def dr(key, cols=None):
