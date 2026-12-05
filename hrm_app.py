@@ -1,7 +1,7 @@
 """International HRM - Streamlit + SQLite (default) or PostgreSQL (set DATABASE_URL)
 Run: pip install -r requirements.txt && streamlit run hrm_app.py
 """
-import json, sqlite3, hashlib, io, html, calendar, hmac, re, os
+import json, sqlite3, hashlib, io, html, calendar, hmac, re, os, base64
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, available_timezones
 import pandas as pd
@@ -3066,13 +3066,26 @@ LOGIN_CSS = """<style>
 [data-testid="stFormSubmitButton"] button p{color:#fff !important}
 </style>"""
 
+@st.cache_resource(show_spinner=False)
+def _icon_uri():
+    """favicon.png (next to this file) as a data: address for the sidebar / login logo; None when the file is missing."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "favicon.png"), "rb") as f_:
+            return "data:image/png;base64," + base64.b64encode(f_.read()).decode()
+    except Exception:
+        return None
+
+
 if "user" not in st.session_state:
     st.markdown(LOGIN_CSS, unsafe_allow_html=True)
     nm_ = S("company")
     ini = ("".join(w[0] for w in nm_.split()[:2]) or "HR").upper()
+    _u = _icon_uri()
+    lg_s = f'<img src="{_u}" style="width:42px;height:42px;object-fit:contain">' if _u else f'<span class="lg-logo">{html.escape(ini)}</span>'
+    lg_b = f'<img src="{_u}" style="width:62px;height:62px;object-fit:contain">' if _u else f'<span class="lg-logo big">{html.escape(ini)}</span>'
     left, right = st.columns([1.15, 1], gap="small")
     left.markdown(
-        f'<div class="lg-left"><div class="lg-brand"><span class="lg-logo">{html.escape(ini)}</span>'
+        f'<div class="lg-left"><div class="lg-brand">{lg_s}'
         f'<b>{html.escape(nm_)}</b></div><div class="lg-mid"><h1>Your whole workforce,<br>one clear dashboard.</h1>'
         '<p>Attendance, leave, payroll and Iqama / ID dates for every company, section and kofil, '
         'always up to date and always in one place.</p><ul>'
@@ -3083,7 +3096,7 @@ if "user" not in st.session_state:
         f'<div class="lg-foot">© {html.escape(nm_)}</div></div>', unsafe_allow_html=True)
     with right:
         with st.form("login"):
-            st.markdown(f'<div class="lg-head"><span class="lg-logo big">{html.escape(ini)}</span>'
+            st.markdown(f'<div class="lg-head">{lg_b}'
                         '<h2>Welcome back</h2><p>Sign in to continue</p></div>', unsafe_allow_html=True)
             u = st.text_input("Username", placeholder="👤  your username")
             p_ = st.text_input("Password", type="password", placeholder="🔒  your password")
@@ -3143,7 +3156,12 @@ _restricted = st.session_state.user != "admin" and bool(_perm)     # the main 'a
 if _restricted:          # this user has his own menu list (set by Admin in Settings > User access)
     MENU = [m_ for m_ in ALL if m_ in _perm] or ["Dashboard"]
 MENU = [m_ for m_ in MENU if m_ != "Bulk Attendance" or S("bulk_on") == "Yes"]
-st.sidebar.title(f"🏢 {S('company')}")
+_u2 = _icon_uri()
+if _u2:
+    st.sidebar.markdown(f'<div style="display:flex;align-items:center;gap:10px;margin:4px 0 6px"><img src="{_u2}" style="width:46px;height:46px;object-fit:contain">'
+                        f'<span style="font-size:1.45rem;font-weight:700;line-height:1.15;color:#fff">{html.escape(S("company"))}</span></div>', unsafe_allow_html=True)
+else:
+    st.sidebar.title(f"🏢 {S('company')}")
 st.sidebar.write(f"👤 {st.session_state.user} ({role})")
 st.sidebar.markdown("""<style>
 section[data-testid="stSidebar"] .st-key-logout button{width:100%;padding:.75rem 1rem;font-size:1.1rem;font-weight:800;letter-spacing:.5px;color:#fff;
