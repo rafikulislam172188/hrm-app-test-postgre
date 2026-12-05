@@ -1985,6 +1985,33 @@ def _red_pdf(d, data, rep_, fonts=None):
     return out
 
 
+def _pcanvas(m, textf, fn="Helvetica", sz=6.5, col=None):
+    """Canvas class that writes 'Page 1 of 4' style footers: pages are held back until the total page count is known."""
+    from reportlab.pdfgen import canvas as _cv
+
+    class _NC(_cv.Canvas):
+        def __init__(s, *a, **k):
+            _cv.Canvas.__init__(s, *a, **k)
+            s._pg = []
+
+        def showPage(s):
+            s._pg.append(dict(s.__dict__))
+            s._startPage()
+
+        def save(s):
+            n = len(s._pg)
+            for i, st in enumerate(s._pg, 1):
+                s.__dict__.update(st)
+                s.saveState()
+                if col is not None:
+                    s.setFillColor(col)
+                _cstr(s, m, 8, textf(i, n), fn, sz)
+                s.restoreState()
+                _cv.Canvas.showPage(s)
+            _cv.Canvas.save(s)
+    return _NC
+
+
 def _doc2(b, ps, m, first_top, later_top, cb, bottom=None):
     """A document whose FIRST page starts higher (the title sits level with the logo) while later pages keep the room under the logo."""
     from reportlab.platypus import BaseDocTemplate, Frame, PageTemplate
@@ -2110,7 +2137,7 @@ def df_pdf(df, title, hdr=""):
 
     def foot(c, d):
         _draw_logo(c, ps[0], ps[1], m, lg)
-        _cstr(c, m, 8, f"Printed {dmy(today())}  |  {nrows} rows", "Helvetica", 6.5)     # bottom left of every page
+        pass                                                                          # the bottom-left line 'Page n of N | Printed | rows' comes from _pcanvas
     from reportlab.platypus import NextPageTemplate
     if hasattr(hdr, "kofil"):      # company name, Sponsor and month centred at the top, the other filters on the left
         (f1, z1, c1), (f2, z2, c2), (f3, z3, c3) = _hl(1, 12.5), _hl(2, 10), _hl(3, 9)
@@ -2124,7 +2151,8 @@ def df_pdf(df, title, hdr=""):
                  Paragraph(_arp(str(hdr)), sm)]
     b = io.BytesIO()
     _doc2(b, ps, m, m + 4, m + off, foot).build([NextPageTemplate("later"),
-        *head_, Spacer(1, 0), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
+        *head_, Spacer(1, 0), t, Spacer(1, 8), _sign_block(sum(wid), appr)],
+        canvasmaker=_pcanvas(m, lambda i_, n_: f"Page {i_} of {n_}   |   Printed {dmy(today())}  |  {nrows} rows"))
     return b.getvalue()
 
 
@@ -2200,7 +2228,6 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
         c.setFillColorRGB(0, 0, 0)
         for i, ln in enumerate(_wrap_left(getattr(hdr, "left", [str(hdr)]), max(150, (W - 360) / 2 - m))):
             _cstr(c, m, H - 20 - off - i * 8.5, ln, "Helvetica", 6.5)
-        _cstr(c, m, 8, f"Page {doc.page}   |   Printed {dmy(today())}  |  {len(d) - (1 if istot else 0)} rows", "Helvetica", 6.5)   # bottom left
         c.restoreState()
 
     b = io.BytesIO()
@@ -2208,7 +2235,9 @@ def df_pdf_custom(df, cols, rowh, hdr, title, paper="A4", fit=False, family="Hel
     doc.addPageTemplates([PageTemplate(frames=[Frame(m, m, W - 2 * m, H - top - m, id="f", leftPadding=0,
                                                       rightPadding=0, topPadding=0, bottomPadding=0)], onPage=head)])
     from reportlab.platypus import Spacer
-    doc.build([t, Spacer(1, 8), _sign_block(sum(wid), appr)])
+    nr_ = len(d) - (1 if istot else 0)
+    doc.build([t, Spacer(1, 8), _sign_block(sum(wid), appr)],
+              canvasmaker=_pcanvas(m, lambda i_, n_: f"Page {i_} of {n_}   |   Printed {dmy(today())}  |  {nr_} rows"))
     return b.getvalue()
 
 
@@ -2542,9 +2571,6 @@ def kofil_pdf(d, hdr):
         c.setFillColor(colors.HexColor("#333333"))
         for k_, ln in enumerate(info):
             _cstr(c, m, ps[1] - m - off - gap - 9 - 9 * k_, ln, fonts[0], 6.5)
-        c.setFont(fonts[0], 7.5)
-        c.setFillColor(colors.HexColor("#555555"))
-        c.drawString(m, 8, f"Printed {dmy(today())}  |  {len(d) - 1} rows")
         c.restoreState()
     appr = [("", "")]                                    # 'Approved by' label only - no name (several sponsors)
     b = io.BytesIO()
@@ -2558,7 +2584,8 @@ def kofil_pdf(d, hdr):
                                                       textColor=colors.HexColor("#1F3B4D"), spaceAfter=1)),
         Paragraph(_arp(_kmonth(hdr)), ParagraphStyle("km", parent=sty["Normal"], fontName=fonts[1], fontSize=10.5,
                                                                          alignment=1, textColor=colors.HexColor("#595959"), spaceAfter=6)),
-        Spacer(1, 4 + max(0, need + 4 - (first_top + 64))), t, Spacer(1, 8), _sign_block(sum(wid), appr)])
+        Spacer(1, 4 + max(0, need + 4 - (first_top + 64))), t, Spacer(1, 8), _sign_block(sum(wid), appr)],
+        canvasmaker=_pcanvas(m, lambda i_, n_: f"Page {i_} of {n_}   |   Printed {dmy(today())}  |  {len(d) - 1} rows", fonts[0], 7.5, colors.HexColor("#555555")))
     return b.getvalue()
 
 
