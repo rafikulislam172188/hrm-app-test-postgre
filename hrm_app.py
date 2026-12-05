@@ -3073,6 +3073,66 @@ def _icon_uri():
     return "data:image/png;base64," + _ICON_B64
 
 
+_KEEP_HOURS = 12                                          # how long "Keep me signed in" lasts
+
+
+def _auth_secret():
+    """A random server secret (made once, kept in the settings table) that signs the sign-in cookie."""
+    r_ = q("SELECT v FROM settings WHERE k='auth_secret'")
+    if not len(r_):
+        import secrets
+        q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING", ("auth_secret", secrets.token_hex(32)), fetch=False)
+        r_ = q("SELECT v FROM settings WHERE k='auth_secret'")
+    return str(r_.v[0])
+
+
+def _tok_sig(user, exp, pwh):
+    return hmac.new(_auth_secret().encode(), f"{user}|{exp}|{pwh}".encode(), hashlib.sha256).hexdigest()
+
+
+def _tok_make(user):
+    """Signed sign-in token: user, expiry and a signature that also depends on the user's password hash (a password change ends it)."""
+    r_ = q("SELECT pw FROM users WHERE username=?", (user,))
+    exp = int(datetime.now().timestamp()) + _KEEP_HOURS * 3600
+    raw = json.dumps([user, exp, _tok_sig(user, exp, str(r_.pw[0]))])
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+def _tok_user(tok):
+    """(username, role) when the token is genuine, not expired and the user still exists - else None."""
+    try:
+        u_, exp, sig = json.loads(base64.urlsafe_b64decode(tok + "=" * (-len(tok) % 4)).decode())
+        if int(exp) < datetime.now().timestamp():
+            return None
+        r_ = q("SELECT username, role, pw FROM users WHERE lower(username)=lower(?)", (str(u_),))
+        if len(r_) and hmac.compare_digest(sig, _tok_sig(str(u_), int(exp), str(r_.pw[0]))):
+            return r_.username[0], r_.role[0]
+    except Exception:
+        pass
+    return None
+
+
+def _set_cookie(val, secs):
+    """Write (or, with secs=0, delete) the sign-in cookie in the browser."""
+    try:
+        import streamlit.components.v1 as _cmp
+        _cmp.html("<script>try{var w=window.parent;w.document.cookie='hrm_auth=%s; max-age=%d; path=/; SameSite=Lax'"
+                  "+(w.location.protocol==='https:'?'; Secure':'');}catch(e){}</script>" % (val, secs), height=0)
+    except Exception:
+        pass
+
+
+if "user" not in st.session_state and not st.session_state.get("_no_auto"):        # signed in earlier with "Keep me signed in"
+    try:
+        _ck = st.context.cookies.get("hrm_auth")
+    except Exception:
+        _ck = None
+    _tu = _tok_user(_ck) if _ck else None
+    if _tu:
+        st.session_state.user, st.session_state.role = _tu
+if "_ck_js" in st.session_state:                                  # one-off: set / delete the cookie after sign-in / sign-out
+    _set_cookie(*st.session_state.pop("_ck_js"))
+
 if "user" not in st.session_state:
     st.markdown(LOGIN_CSS, unsafe_allow_html=True)
     nm_ = S("company")
@@ -3097,10 +3157,12 @@ if "user" not in st.session_state:
                         '<h2>Welcome back</h2><p>Sign in to continue</p></div>', unsafe_allow_html=True)
             u = st.text_input("Username", placeholder="👤  your username")
             p_ = st.text_input("Password", type="password", placeholder="🔒  your password")
+            keep_ = st.checkbox(f"Keep me signed in ({_KEEP_HOURS} hours)", key="keep_in")
             if st.form_submit_button("Sign in", use_container_width=True):
                 r_ = q("SELECT * FROM users WHERE lower(username)=lower(?) AND pw=?", (u.strip(), pw(p_)))
                 if len(r_):
                     st.session_state.user, st.session_state.role = r_.username[0], r_.role[0]
+                    st.session_state["_ck_js"] = (_tok_make(r_.username[0]), _KEEP_HOURS * 3600) if keep_ else ("", 0)
                     _audit_raw(r_.username[0], "Login", "", "signed in")
                     st.rerun()
                 else:
@@ -3169,6 +3231,8 @@ section[data-testid="stSidebar"] .st-key-logout button:active{transform:translat
 if st.sidebar.button("⏻  Log out", key="logout", use_container_width=True):
     _audit_raw(st.session_state.user, "Logout", "", "signed out")
     st.session_state.clear()
+    st.session_state["_no_auto"] = True                          # the browser still sends the old cookie until the page is reloaded
+    st.session_state["_ck_js"] = ("", 0)
     st.rerun()
 ICON = {"Dashboard": "🏠", "Employees": "👥", "Setup": "🏷️", "Attendance": "🗓️", "Leave": "🌴", "Adjustments": "➕",
         "Costs": "🧾", "Payroll": "💵", "Invoices": "📑", "Reports": "📊", "Transfer": "🔁", "Commission": "💰", "Bulk Attendance": "📆", "Settings": "⚙️", "Users": "🔑", "Audit Log": "📜"}
