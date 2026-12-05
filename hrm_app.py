@@ -3113,11 +3113,16 @@ def _tok_user(tok):
 
 
 def _set_cookie(val, secs):
-    """Write (or, with secs=0, delete) the sign-in cookie in the browser."""
+    """Write (or, with secs=0, delete) the sign-in cookie in the browser (tried two ways: straight in the page, and from a tiny frame)."""
+    js = ("try{var w=%s;w.document.cookie='hrm_auth=%s; max-age=%d; path=/; SameSite=Lax'"
+          "+(w.location.protocol==='https:'?'; Secure':'');}catch(e){}")
+    try:
+        st.html("<script>" + js % ("window", val, secs) + "</script>", unsafe_allow_javascript=True)
+    except Exception:
+        pass
     try:
         import streamlit.components.v1 as _cmp
-        _cmp.html("<script>try{var w=window.parent;w.document.cookie='hrm_auth=%s; max-age=%d; path=/; SameSite=Lax'"
-                  "+(w.location.protocol==='https:'?'; Secure':'');}catch(e){}</script>" % (val, secs), height=0)
+        _cmp.html("<script>" + js % ("window.parent", val, secs) + "</script>", height=0)
     except Exception:
         pass
 
@@ -3127,9 +3132,18 @@ if "user" not in st.session_state and not st.session_state.get("_no_auto"):     
         _ck = st.context.cookies.get("hrm_auth")
     except Exception:
         _ck = None
-    _tu = _tok_user(_ck) if _ck else None
+    try:
+        _qk = st.query_params.get("k")                   # second place the token is kept (the address bar) when the cookie does not survive
+    except Exception:
+        _qk = None
+    _tu = next((r_ for r_ in (_tok_user(t_) for t_ in (_ck, _qk) if t_) if r_), None)
     if _tu:
         st.session_state.user, st.session_state.role = _tu
+    elif _qk:
+        try:
+            del st.query_params["k"]                     # expired / wrong token
+        except Exception:
+            pass
 if "_ck_js" in st.session_state:                                  # one-off: set / delete the cookie after sign-in / sign-out
     _set_cookie(*st.session_state.pop("_ck_js"))
 
@@ -3162,7 +3176,15 @@ if "user" not in st.session_state:
                 r_ = q("SELECT * FROM users WHERE lower(username)=lower(?) AND pw=?", (u.strip(), pw(p_)))
                 if len(r_):
                     st.session_state.user, st.session_state.role = r_.username[0], r_.role[0]
-                    st.session_state["_ck_js"] = (_tok_make(r_.username[0]), _KEEP_HOURS * 3600) if keep_ else ("", 0)
+                    _tk = _tok_make(r_.username[0]) if keep_ else ""
+                    st.session_state["_ck_js"] = (_tk, _KEEP_HOURS * 3600 if keep_ else 0)
+                    try:
+                        if keep_:
+                            st.query_params["k"] = _tk
+                        elif "k" in st.query_params:
+                            del st.query_params["k"]
+                    except Exception:
+                        pass
                     _audit_raw(r_.username[0], "Login", "", "signed in")
                     st.rerun()
                 else:
@@ -3232,6 +3254,10 @@ if st.sidebar.button("⏻  Log out", key="logout", use_container_width=True):
     _audit_raw(st.session_state.user, "Logout", "", "signed out")
     st.session_state.clear()
     st.session_state["_no_auto"] = True                          # the browser still sends the old cookie until the page is reloaded
+    try:
+        st.query_params.clear()
+    except Exception:
+        pass
     st.session_state["_ck_js"] = ("", 0)
     st.rerun()
 ICON = {"Dashboard": "🏠", "Employees": "👥", "Setup": "🏷️", "Attendance": "🗓️", "Leave": "🌴", "Adjustments": "➕",
